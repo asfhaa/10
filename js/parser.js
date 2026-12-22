@@ -10,7 +10,7 @@
   for (var fi = 0; fi < FW_DIGITS.length; fi++) FW_MAP[FW_DIGITS[fi]] = FW_ASCII[fi];
 
   var ALIASES = {
-    nick: ['抖音昵称', '达人昵称', '账号昵称', '抖音名字', '抖音名称', '抖音名', '昵称', '达人', '账号名称'],
+    nick: ['抖音昵称', '达人昵称', '账号昵称', '抖音名字', '抖音名称', '抖音名', '抖音', '昵称', '达人', '账号名称'],
     account: ['抖音账号', '抖音账户', '抖音号', '达人号', '抖音ID', '抖音id', '账号', '帐号'],
     uid: ['抖音UID', '抖音uid', '用户uid', '用户UID', 'UserId', 'uid', 'UID', 'Uid'],
     code: ['合作码', '合作编号', '合作ID', '合作id']
@@ -144,7 +144,7 @@
   // 没写“抖音昵称：”时，从没有标签的短行里猜昵称：
   // 例如微信里常见的写法是「产品行」下一行直接写名字（权Sir），再下面是 抖音号 / UID / 名字+手机号 / 地址
   var NICK_ADDR_RE = /省|市|区|县|镇|乡|街道|路|号|栋|单元|楼|层|室|小区|大厦|广场|花园|村|大学|学院|学校|校区|公司|门牌|北门|南门|东门|西门/;
-  var NICK_BAD_RE = /已交付|未交付|已出|未出|已发|未发|视频|补发|重发|寄出|签收|收件|收货|电话|手机|联系|地址|备注|姓名|签名|驿站|快递|淘宝|拼多多|抖音|快手|小红书|截图|谢谢|收到|微信/;
+  var NICK_BAD_RE = /已交付|未交付|已出|未出|已发|未发|视频|补发|重发|寄出|签收|收件|收货|电话|手机|联系|地址|备注|姓名|签名|驿站|快递|淘宝|拼多多|抖音|快手|小红书|截图|谢谢|收到|微信|主页|链接|http|www\.|\.com|\.cn/;
   function guessNick(lines) {
     var cands = [];
     for (var i = 0; i < lines.length; i++) {
@@ -240,7 +240,7 @@
     }
     items.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
 
-    var timestamps = [], blocks = [];
+    var timestamps = [], blocks = [], orphan = [];
     for (var j = 0; j < items.length; j++) {
       var l = items[j];
       var tm = l.text.match(TS_RE);
@@ -254,6 +254,14 @@
       var p = productOf(l.text);
       if (p) { blocks.push({ product: p.name, qty: p.qty, y: l.y, lines: [] }); continue; }
       if (blocks.length) blocks[blocks.length - 1].lines.push(l.text);
+      else orphan.push(l.text);
+    }
+    // 只有抖音主页分享卡片（没有【商品】行）时：也生成一行，商品留空由人补
+    if (!blocks.length) {
+      if (orphan.length) blocks.push({ product: '', qty: '', y: 0, lines: orphan, synthetic: true });
+    } else if (blocks.length === 1 && !blocks[0].lines.length && orphan.length) {
+      // 商品行写在资料后面（资料在前、商品在最后）也能归到同一单
+      blocks[0].lines = orphan;
     }
 
     var def = normDate(defaultDate) || defaultDate || '';
@@ -266,6 +274,7 @@
         date = above.length ? above[above.length - 1].date : def;
       }
       var f = parseBlock(blk.lines);
+      if (blk.synthetic && !f.nick && !f.uid && !f.code && !f.account) continue;
       rows.push({
         date: date, nick: f.nick, uid: f.uid, code: f.code,
         account: f.account, product: blk.product, video: '', note: ''
