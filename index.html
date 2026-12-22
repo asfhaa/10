@@ -711,11 +711,12 @@ function escHtml(s){
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 function buildHTML(list){
-  // 供 Excel / WPS 粘贴的 HTML 表格：UID / 合作码 / 达人账号 三列强制文本格式，长数字不会变科学计数法，也不会出现单引号
-  const rowsHtml = list.map(r => {
-    const v = [r.date, r.nick, r.uid, r.code, r.account, r.product, r.video, r.note];
-    return '<tr>' + v.map((x, idx) => {
-      const style = (idx >= 2 && idx <= 4) ? ' style="mso-number-format:\'\\@\'"' : '';
+    // 供 Excel / WPS 粘贴的 HTML 表格：日期按文本粘贴（保持 2026-12-22 的横杠，不被自动转成 2026/12/22）；
+    // UID / 合作码 / 达人账号 三列强制文本格式，长数字不会变科学计数法，也不会出现单引号
+    const rowsHtml = list.map(r => {
+      const v = [r.date, r.nick, r.uid, r.code, r.account, r.product, r.video, r.note];
+      return '<tr>' + v.map((x, idx) => {
+        const style = (idx === 0 || (idx >= 2 && idx <= 4)) ? ' style="mso-number-format:\'\\@\'"' : '';
       return '<td' + style + '>' + escHtml(x).replace(/\n/g, '<br>') + '</td>';
     }).join('') + '</tr>';
   }).join('');
