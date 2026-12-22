@@ -716,7 +716,7 @@ function buildHTML(list){
     const rowsHtml = list.map(r => {
       const v = [r.date, r.nick, r.uid, r.code, r.account, r.product, r.video, r.note];
       return '<tr>' + v.map((x, idx) => {
-        const style = (idx === 0 || (idx >= 2 && idx <= 4)) ? ' style="mso-number-format:\'\\@\'"' : '';
+        const style = (idx === 0 || (idx >= 2 && idx <= 4)) ? ' style=\'mso-number-format:"\\@";\'' : '';
       return '<td' + style + '>' + escHtml(x).replace(/\n/g, '<br>') + '</td>';
     }).join('') + '</tr>';
   }).join('');

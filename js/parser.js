@@ -141,6 +141,33 @@
 
   var SKIP_KEYS = ['地址', '收件', '收货', '收样', '电话', '手机', '联系', '所在地区', '详细地址', '售价', '运费', '备注', '签名', '姓名'];
 
+  // 没写“抖音昵称：”时，从没有标签的短行里猜昵称：
+  // 例如微信里常见的写法是「产品行」下一行直接写名字（权Sir），再下面是 抖音号 / UID / 名字+手机号 / 地址
+  var NICK_ADDR_RE = /省|市|区|县|镇|乡|街道|路|号|栋|单元|楼|层|室|小区|大厦|广场|花园|村|大学|学院|学校|校区|公司|门牌|北门|南门|东门|西门/;
+  var NICK_BAD_RE = /已交付|未交付|已出|未出|已发|未发|视频|补发|重发|寄出|签收|收件|收货|电话|手机|联系|地址|备注|姓名|签名|驿站|快递|淘宝|拼多多|抖音|快手|小红书|截图|谢谢|收到|微信/;
+  function guessNick(lines) {
+    var cands = [];
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i];
+      var lv = splitLv(t);
+      if (lv[0]) continue;                      // 带标签的行（含不认识的标签）不参与
+      var s = t
+        .replace(new RegExp(TS_RE.source, 'g'), ' ')
+        .replace(/(?:\+?86[-\s]?)?1[3-9]\d{9}/g, ' ')   // 去掉手机号（如“权sir 17791269591”）
+        .replace(/^[，,。；;、\s]+|[，,。；;、!！?？\s]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!s || s.length > 24) continue;
+      if (/\d/.test(s)) continue;               // 还带数字的不要
+      if (!hasCJKOrLetter(s)) continue;
+      if (s.indexOf('【') >= 0 || s.indexOf('[') >= 0) continue;
+      if (NICK_BAD_RE.test(s)) continue;
+      if (NICK_ADDR_RE.test(s) && s.length >= 5) continue;  // 地址类（6 字以上且带省市区路号等）
+      cands.push(s);
+    }
+    return cands.length ? cands[0] : '';
+  }
+
   function parseBlock(lines) {
     var out = { nick: '', uid: '', code: '', account: '' };
     var kept = [];
@@ -172,6 +199,7 @@
         }
       }
     }
+    if (!out.nick) out.nick = guessNick(kept);
     if (!out.uid || !out.code) {
       var joined = kept.join('\n');
       if (!out.uid) {
