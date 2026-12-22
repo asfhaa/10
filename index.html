@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>订单录入助手（永久版）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 18px 22px 40px; background: #eef2f7; color: #1f2937;
+         font-family: "Microsoft YaHei", "PingFang SC", Arial, sans-serif; font-size: 13.5px; }
+  h1 { font-size: 19px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 small { font-weight: 400; font-size: 12px; color: #64748b; }
+  .card { background: #fff; border: 1px solid #d5dce7; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px;
+          box-shadow: 0 1px 3px rgba(31,56,100,.06); }
+  .card h2 { font-size: 14px; margin: 0 0 10px; color: #2F5597; }
+  .row-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  label.lbl { color: #475569; white-space: nowrap; }
+  input[type=text], textarea { border: 1px solid #c3cbd8; border-radius: 6px; padding: 6px 8px; font-size: 13px;
+         font-family: inherit; color: #111827; outline: none; background: #fff; }
+  input[type=text]:focus, textarea:focus { border-color: #2F5597; box-shadow: 0 0 0 2px rgba(47,85,151,.12); }
+  #defaultDate { width: 132px; }
+  button { border: 1px solid #c3cbd8; background: #fff; color: #1f2937; border-radius: 6px; padding: 7px 12px; font-size: 13px;
+           font-family: inherit; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #f3f6fb; border-color: #9fb0cb; }
+  button.primary { background: #2F5597; border-color: #2F5597; color: #fff; }
+  button.primary:hover { background: #26467f; }
+  button.green { background: #1a7f37; border-color: #1a7f37; color: #fff; }
+  button.green:hover { background: #15662c; }
+  button:disabled { opacity: .5; cursor: default; }
+  .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 900px) { .inputs { grid-template-columns: 1fr; } }
+  .drop { border: 2px dashed #9fb4d6; border-radius: 10px; padding: 22px 14px; text-align: center; color: #5b6b82;
+          background: #f8fafd; cursor: pointer; user-select: none; transition: all .15s; }
+  .drop:hover, .drop.over { background: #eaf1fb; border-color: #2F5597; color: #2F5597; }
+  .drop.busy { opacity: .55; pointer-events: none; }
+  .drop b { display: block; font-size: 14px; margin-bottom: 4px; }
+  .drop small { color: #7b8aa0; }
+  textarea#textIn { width: 100%; height: 118px; resize: vertical; line-height: 1.55; }
+  .hint { color: #7b8aa0; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+  #status { font-size: 12.5px; color: #2F5597; min-height: 18px; margin: 2px 2px 10px; white-space: pre-wrap; }
+  .rawbox { margin: 0 2px 12px; border: 1px solid #d5dce7; border-radius: 8px; background: #fbfdff; }
+  .rawbox summary { cursor: pointer; padding: 7px 10px; color: #475569; font-size: 12.5px; user-select: none; }
+  .rawbox pre { margin: 0; padding: 8px 12px 10px; max-height: 210px; overflow: auto; white-space: pre-wrap;
+                font-family: Consolas, "Microsoft YaHei", monospace; font-size: 12px; line-height: 1.55; color: #334155; }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .toolbar .spacer { flex: 1; }
+  .count { color: #475569; font-size: 12.5px; }
+  .tablewrap { overflow: auto; max-height: 62vh; border: 1px solid #c9d3e2; border-radius: 8px; background: #fff; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+  th { position: sticky; top: 0; z-index: 2; background: #2F5597; color: #fff; font-weight: 600; padding: 7px 5px;
+       white-space: nowrap; border-right: 1px solid #46669f; }
+  td { border-bottom: 1px solid #e2e8f1; border-right: 1px solid #eef2f7; padding: 0; vertical-align: middle; }
+  td input[type=text] { border: 1px solid transparent; background: transparent; border-radius: 0; width: 100%; padding: 6px 6px;
+       font-size: 12.5px; height: 30px; }
+  td input[type=text]:focus { background: #fff; border-color: #2F5597; box-shadow: inset 0 0 0 1px #2F5597; position: relative; z-index: 1; }
+  tbody tr:nth-child(even) td { background: #f6f9fd; }
+  tbody tr.dup td { background: #fff6dc; }
+  tbody tr.off td { opacity: .55; }
+  td.c { text-align: center; padding: 0 4px; }
+  td.c input { width: 15px; height: 15px; cursor: pointer; }
+  .idx { color: #8a98ac; font-size: 12px; text-align: center; padding: 0 4px; white-space: nowrap; }
+  .del { border: 0; background: transparent; color: #b42318; cursor: pointer; font-size: 15px; line-height: 1; padding: 4px 6px; }
+  .del:hover { background: #fee4e2; }
+  .tag { display: none; background: #b54708; color: #fff; font-size: 11px; border-radius: 3px; padding: 1px 5px; margin-left: 4px; }
+  .tag.show { display: inline-block; }
+  td.warncell input[type=text] { background: #fff5e6; box-shadow: inset 0 -2px 0 #f59e0b; }
+  .datecell { display: flex; align-items: center; position: relative; }
+  .datecell input[type=text] { flex: 1 1 auto; min-width: 0; }
+  .calbtn { border: 0; background: transparent; color: #6b7a90; cursor: pointer; font-size: 13px; line-height: 1; padding: 4px 5px 4px 2px; flex: 0 0 auto; }
+  .calbtn:hover { color: #2F5597; }
+  .datepick { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+  td.chkcell { font-size: 11.5px; color: #b54708; padding: 2px 6px; line-height: 1.4; white-space: normal; cursor: help; width: 170px; }
+  td.chkcell.none { color: #9aa7b8; }
+  td.chkcell.info { color: #1a7f37; }
+  .wnum { color: #b54708; font-weight: 600; }
+  .gnum { color: #1a7f37; }
+  #toast { position: fixed; right: 20px; bottom: 22px; background: #1f2937; color: #fff; padding: 9px 14px; border-radius: 8px;
+           font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 460px; z-index: 99;
+           box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+  #toast.show { opacity: .95; }
+  .empty { color: #8a98ac; text-align: center; padding: 22px 0; font-size: 13px; }
+  .pathwarn { color: #b54708; font-size: 12px; margin-top: 6px; line-height: 1.5; }
+  .pathwarn.ok { color: #1a7f37; }
+  .pathwarn.info { color: #64748b; }
+  #tableName { color: #64748b; font-size: 12.5px; }
+  #tableName.ok { color: #1a7f37; }
+  #tableFile { display: none; }
+</style>
+</head>
+<body>
+  <h1>订单录入助手 <small>截图 / 文字 → 自动拆成订单行 → 核对修改 → 复制或下载追加后的表格（纯本地运行，不上传任何图片和表格）</small></h1>
+
+  <div class="card">
+    <div class="row-line">
+      <label class="lbl">目标表格：</label>
+      <button class="primary" id="btnPickTable">选择目标表格（.xlsx）</button>
+      <input type="file" id="tableFile" accept=".xlsx">
+      <span id="tableName">未上传</span>
+    </div>
+    <div class="row-line" style="margin-top:8px">
+      <label class="lbl">默认日期（留空＝日期留空，自己填）：</label>
+      <input type="text" id="defaultDate" placeholder="留空，或填 2026-12-16" spellcheck="false">
+      <button id="btnToday" title="填入今天的日期">填今天</button>
+      <button id="btnClearDate" title="清空，让每行日期自己填">清空</button>
+      <span class="hint" style="margin-top:0">留空时每行日期先空着，由录入的人自己填（格子里点 📅 可选，也可直接打字）；这里填了就给所有没日期的行带这个日期；截图原文里带日期时以原文为准</span>
+    </div>
+    <div class="pathwarn info" id="pathInfo">选择「达人订单表.xlsx」后，可用表里已有记录判重、自动补全，并下载追加后的新表；不选表格也能识别和复制。所有识别与读写都只在你这台电脑的浏览器里完成。</div>
+  </div>
+
+  <div class="inputs">
+    <div class="card">
+      <h2>① 拖入微信截图（可一次多张，也可以直接 Ctrl+V 粘贴截图）</h2>
+      <div class="drop" id="drop">
+        <b>点击选择图片，或把截图拖到这里</b>
+        <small>支持 PNG / JPG / WebP / BMP；识别完会出现在下面的表格里，识别不准的字可以直接改</small>
+        <input type="file" id="fileIn" accept="image/png,image/jpeg,image/webp,image/bmp" multiple hidden>
+      </div>
+    </div>
+    <div class="card">
+      <h2>① 或：粘贴微信聊天文字</h2>
+      <textarea id="textIn" placeholder="把从微信里复制出来的订单文字粘贴到这里，多条消息可以一起粘…（Ctrl+Enter 直接解析）"></textarea>
+      <div class="row-line" style="margin-top:8px">
+        <button class="primary" id="btnParseText">解析文字</button>
+        <span class="hint" style="margin-top:0">识别「抖音昵称 / 抖音UID / 合作码 / 抖音号」，以及「【1燕麦】10」这样的商品行</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="status"></div>
+  <details class="rawbox" id="rawBox" hidden>
+    <summary id="rawSummary">识别原文（排查用，点开查看）</summary>
+    <pre id="rawText"></pre>
+  </details>
+
+  <div class="card">
+    <h2>② 核对（黄色行 = 表里已存在或本批重复，默认不勾选；改完字后自动重新判断）</h2>
+    <div class="toolbar">
+      <button id="btnCheckAll">全选</button>
+      <button id="btnUncheckAll">全不选</button>
+      <button class="primary" id="btnCopy">复制所选（直接粘进 Excel）</button>
+      <button class="green" id="btnAppend">追加并下载新表格</button>
+      <span class="spacer"></span>
+      <span class="count" id="countInfo">0 行</span>
+      <button id="btnClear">清空预览</button>
+    </div>
+    <div class="tablewrap">
+      <table id="tbl">
+        <thead>
+          <tr>
+            <th style="width:34px"><input type="checkbox" id="chkAllTop"></th>
+            <th style="width:38px">#</th>
+            <th style="width:126px" title="日期默认留空，由录入的人自己填：直接打字，或点格子里的小日历选择">日期（自己填）</th>
+            <th style="width:150px">达人昵称</th>
+            <th style="width:175px">达人UID</th>
+            <th style="width:112px">合作码</th>
+            <th style="width:132px">达人账号</th>
+            <th style="width:150px">商品名称</th>
+            <th style="width:78px">是否出视频</th>
+            <th style="width:92px">备注</th>
+            <th style="width:170px">校验提示</th>
+            <th style="width:36px"></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="emptyTip">还没有数据：先拖截图或粘贴文字</div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+<script src="lib/ort.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="js/parser.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/ocr.js"></script>
+<script>
+const FIELDS = ['date','nick','uid','code','account','product','video','note'];
+const FIELD_LABEL = {date:'日期', nick:'昵称', uid:'UID', code:'合作码', account:'达人账号', product:'商品', video:'是否出视频', note:'备注'};
+const DEFAULT_DATE_KEY = 'orderHelper.defaultDate';
+let rows = [];
+let existingRows = [];
+let tableLookup = {byUid: new Map(), byAcc: new Map()};
+let nextId = 1;
+let tableBuf = null, tableName = '', tableTotal = 0;
+let busyOcr = false, busyText = false, busyAppend = false;
+
+const $ = s => document.querySelector(s);
+const tbody = $('#tbody');
+const clean = v => (v == null ? '' : String(v)).trim();
+
+function toast(msg, ms=2600){
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), ms);
+}
+function setStatus(msg){ $('#status').textContent = msg || ''; }
+
+/* ---------- 日期：默认留空，由录入的人自己填 ---------- */
+function loadDefaultDate(){
+  // 不自动填：日期留空，每行由录入的人自己填（可点行内 📅 选日期，或直接输入）
+  $('#defaultDate').value = '';
+}
+function todayISO(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+/* ---------- 目标表格（网页版：上传 xlsx → 判重/补全 → 追加后下载新表） ---------- */
+function setPathInfo(text, kind){
+  const el = $('#pathInfo');
+  el.className = 'pathwarn' + (kind ? ' ' + kind : '');
+  el.textContent = text || '';
+}
+function rebuildLookup(){
+  tableLookup = {byUid: new Map(), byAcc: new Map()};
+  for (const r of existingRows){
+    const uid = clean(r.uid), acc = clean(r.account).toLowerCase();
+    if (uid){
+      if (!tableLookup.byUid.has(uid)) tableLookup.byUid.set(uid, []);
+      tableLookup.byUid.get(uid).push(r);
+    }
+    if (acc){
+      if (!tableLookup.byAcc.has(acc)) tableLookup.byAcc.set(acc, []);
+      tableLookup.byAcc.get(acc).push(r);
+    }
+  }
+}
+function updateTableUI(){
+  const el = $('#tableName');
+  if (tableBuf){
+    el.textContent = '已选择：' + tableName + '（' + tableTotal + ' 条）';
+    el.className = 'ok';
+  } else {
+    el.textContent = '未选择';
+    el.className = '';
+  }
+  const btn = $('#btnAppend');
+  btn.disabled = !tableBuf;
+  btn.title = tableBuf ? '' : '先选择目标表格（.xlsx）才能判重并下载追加后的新表';
+}
+async function uploadTable(file){
+  if (!file) return;
+  if (!/\.xlsx$/i.test(file.name)){ toast('请选择 .xlsx 格式的表格（旧版 .xls 不支持）', 4200); return; }
+  setStatus('正在读取表格…');
+  setPathInfo('正在读取《' + file.name + '》…', 'info');
+  let info;
+  try {
+    const buf = await file.arrayBuffer();
+    info = await XlsxLite.readTable(buf);
+    if (!info.rows || !info.rows.length) throw new Error('没读到数据行（第 2 行起为空）');
+    tableBuf = buf;
+  } catch(e){
+    tableBuf = null; tableName = ''; tableTotal = 0;
+    existingRows = []; rebuildLookup(); updateTableUI();
+    recomputeDup(); applyAutofillToAll(); recomputeDup();
+    if (rows.length) render(); else refreshDupMarks();
+    updateCount();
+    setStatus('');
+    setPathInfo('没读到：' + e.message);
+    toast('目标表格没读到：' + e.message, 5200);
+    return;
+  }
+  tableName = file.name; tableTotal = info.total;
+  existingRows = info.rows;
+  rebuildLookup(); updateTableUI();
+  setPathInfo('已读取《' + tableName + '》：已有 ' + tableTotal + ' 条数据（只在你自己的浏览器里读取，不会上传）', 'ok');
+  setStatus('');
+  applyAutofillToAll();
+  recomputeDup();
+  if (rows.length) render(); else refreshDupMarks();
+  updateCount();
+  toast('已读取《' + tableName + '》：' + tableTotal + ' 条数据', 3200);
+}
+
+/* ---------- 按表内记录自动补全（只补空字段，不覆盖识别出来的值） ---------- */
+function applyAutofill(r){
+  const filled = r.autofill || (r.autofill = new Set());
+  const uid = clean(r.uid), acc = clean(r.account).toLowerCase();
+  let rec = null, matchedBy = '';
+  if (uid && tableLookup.byUid.has(uid)){
+    rec = tableLookup.byUid.get(uid); matchedBy = 'uid';
+  } else if (acc && tableLookup.byAcc.has(acc)){
+    const list = tableLookup.byAcc.get(acc);
+    const uids = new Set(list.map(x => clean(x.uid)).filter(Boolean));
+    if (!uids.size || (uid && uids.has(uid) && uids.size === 1) || (!uid && uids.size <= 1)){
+      rec = list; matchedBy = 'account';
+    }
+  }
+  if (!rec || !rec.length) return filled;
+  const lastVal = f => { for (let i = rec.length - 1; i >= 0; i--){ const v = clean(rec[i][f]); if (v) return v; } return ''; };
+  const fill = (f, val) => {
+    if (val && !clean(r[f])) { r[f] = val; if (r.autofill){ r.autofill.add(f); } }
+  };
+  if (matchedBy === 'uid'){
+    fill('nick', lastVal('nick'));
+    fill('code', lastVal('code'));
+    fill('account', lastVal('account'));
+  } else {
+    // 用抖音号匹配到表内唯一记录：只在 UID 为空或与表内一致时补全
+    const tableUids = Array.from(new Set(rec.map(x => clean(x.uid)).filter(Boolean)));
+    if (!uid && tableUids.length === 1) fill('uid', tableUids[0]);
+    fill('nick', lastVal('nick'));
+    fill('code', lastVal('code'));
+  }
+  return filled;
+}
+function applyAutofillToAll(){
+  if (!existingRows.length) return;
+  for (const r of rows) applyAutofill(r);
+}
+
+/* ---------- 行操作与重复判断 ---------- */
+function sameOrder(a, b){
+  const da = clean(a.date).slice(0,10), db = clean(b.date).slice(0,10);
+  if (da !== db) return false;
+  if (clean(a.product) !== clean(b.product)) return false;
+  const au = clean(a.uid), bu = clean(b.uid);
+  if (au && bu) return au === bu;
+  const aa = clean(a.account).toLowerCase(), ba = clean(b.account).toLowerCase();
+  if (aa && ba) return aa === ba;
+  const an = clean(a.nick), bn = clean(b.nick);
+  if (an && bn) return an === bn;
+  return false;
+}
+function recomputeDup(){
+  const prev = new Map(rows.map(r => [r.id, !!r.dup]));
+  for (const r of rows){ r.dup = false; r.dupType = ''; }
+  for (const r of rows){
+    if (existingRows.some(e => sameOrder(r, e))){ r.dup = true; r.dupType = '已存在'; }
+  }
+  for (let i = 0; i < rows.length; i++){
+    for (let j = i + 1; j < rows.length; j++){
+      if (sameOrder(rows[i], rows[j])){
+        if (!rows[i].dup){ rows[i].dup = true; rows[i].dupType = '本批重复'; }
+        if (!rows[j].dup){ rows[j].dup = true; rows[j].dupType = '本批重复'; }
+      }
+    }
+  }
+  // 新变成重复的行自动取消勾选，避免不小心追加重复数据
+  for (const r of rows){ if (r.dup && !prev.get(r.id)) r.checked = false; }
+  recomputeWarns();
+}
+
+/* ---------- 校验规则（口径见 使用说明.txt「校验提示」） ---------- */
+const RE_UID = /^\d{8,30}$/;
+const RE_CODE = /^[A-Za-z0-9_-]{4,64}$/;
+const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function isRealDate(s){
+  if (!RE_DATE.test(s)) return false;
+  const p = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+  return dt.getUTCFullYear() === p[0] && dt.getUTCMonth() === p[1] - 1 && dt.getUTCDate() === p[2];
+}
+function uniqueVals(list, f){
+  const out = [];
+  for (const r of list){ const v = clean(r[f]); if (v && !out.includes(v)) out.push(v); }
+  return out;
+}
+function validateRow(r, batchNick){
+  const w = {};
+  const add = (f, m) => { if (!w[f]) w[f] = m; };
+  const date = clean(r.date), nick = clean(r.nick), uid = clean(r.uid),
+        code = clean(r.code), acc = clean(r.account), product = clean(r.product);
+  if (!date) add('date', '日期为空');
+  else if (!RE_DATE.test(date)) add('date', '日期格式应为 yyyy-mm-dd');
+  else if (!isRealDate(date)) add('date', '这个日期不存在，请检查月和日');
+  if (!nick) add('nick', '昵称为空');
+  if (!product) add('product', '商品为空');
+  if (!uid) add('uid', 'UID 为空');
+  else if (!/^\d+$/.test(uid)) add('uid', 'UID 应为纯数字');
+  else {
+    if (!RE_UID.test(uid)) add('uid', 'UID 是 ' + uid.length + ' 位，超出 8–30 位，请核对');
+    else if (uid.length < 11 || uid.length > 19) add('uid', 'UID 是 ' + uid.length + ' 位，不常见，请核对');
+    const ex = tableLookup.byUid.get(uid);
+    if (ex){
+      const nicks = uniqueVals(ex, 'nick');
+      if (nicks.length && nick && !nicks.includes(nick)) add('nick', '同 UID 在表里昵称是「' + nicks.join(' / ') + '」');
+      const codes = uniqueVals(ex, 'code');
+      if (codes.length && code && !codes.includes(code)) add('code', '同 UID 在表里合作码是 ' + codes.join(' / ') + '（达人如更新过可忽略）');
+      const accs = uniqueVals(ex, 'account');
+      if (accs.length && acc && !accs.includes(acc)) add('account', '同 UID 在表里抖音号是 ' + accs.join(' / ') + '，请核对');
+    }
+    const ns = batchNick.get(uid);
+    if (ns && ns.size > 1 && nick) add('nick', '本批同 UID 出现不同昵称：' + Array.from(ns).join(' / '));
+  }
+  if (!uid && acc){
+    const rec = tableLookup.byAcc.get(acc.toLowerCase());
+    if (rec){
+      const nicks = uniqueVals(rec, 'nick');
+      if (nicks.length && nick && !nicks.includes(nick)) add('nick', '同抖音号在表里昵称是「' + nicks.join(' / ') + '」');
+    }
+  }
+  if (code){
+    if (!RE_CODE.test(code)) add('code', '合作码格式异常（应为 4–64 位字母/数字/_/-）');
+    else if (/^\d+$/.test(code)){ if (code.length !== 11) add('code', '合作码是 ' + code.length + ' 位，请核对是否多/漏一位'); }
+    else add('code', '合作码含字母或符号，请核对');
+  }
+  if (acc){
+    if (!/^[A-Za-z0-9_.\-]+$/.test(acc)) add('account', '抖音号含非法字符（只能是字母/数字/_ . -）');
+    else if (acc.length < 4 || acc.length > 20) add('account', '抖音号是 ' + acc.length + ' 位，规范为 4–20 位，请核对');
+  }
+  r.warns = w;
+  return w;
+}
+function recomputeWarns(){
+  const batchNick = new Map();
+  for (const r of rows){
+    const uid = clean(r.uid), nick = clean(r.nick);
+    if (!uid) continue;
+    if (!batchNick.has(uid)) batchNick.set(uid, new Set());
+    if (nick) batchNick.get(uid).add(nick);
+  }
+  for (const r of rows) validateRow(r, batchNick);
+}
+function applyWarns(tr, r){
+  const w = r.warns || {};
+  for (const f of FIELDS){
+    const td = tr.querySelector('td[data-f="' + f + '"]');
+    if (!td) continue;
+    const inp = td.querySelector('input');
+    if (w[f]){ td.classList.add('warncell'); if (inp) inp.title = w[f]; }
+    else { td.classList.remove('warncell'); if (inp) inp.title = ''; }
+  }
+  const cc = tr.querySelector('.chkcell');
+  if (cc){
+    const msgs = Array.from(new Set(Object.values(w)));
+    const filled = r.autofill ? Array.from(r.autofill) : [];
+    if (msgs.length){
+      cc.textContent = msgs.join('；');
+      cc.title = msgs.join('\n');
+      cc.className = 'chkcell';
+    } else if (filled.length){
+      const txt = '已按表内记录补全：' + filled.map(f => FIELD_LABEL[f] || f).join('、');
+      cc.textContent = txt;
+      cc.title = '识别原文里没有这些字段，根据 UID / 抖音号从目标表格里已有记录自动补上；不对可直接改。';
+      cc.className = 'chkcell info';
+    } else {
+      cc.textContent = '✓';
+      cc.title = '';
+      cc.className = 'chkcell none';
+    }
+  }
+}
+function refreshDupMarks(){
+  for (const r of rows){
+    const tr = tbody.querySelector('tr[data-id="' + r.id + '"]');
+    if (!tr) continue;
+    tr.classList.toggle('dup', r.dup);
+    tr.classList.toggle('off', !r.checked);
+    const tag = tr.querySelector('.tag');
+    if (tag){ tag.textContent = r.dupType || ''; tag.classList.toggle('show', r.dup); }
+    const chk = tr.querySelector('input[type=checkbox]');
+    if (chk) chk.checked = r.checked;
+    applyWarns(tr, r);
+  }
+}
+function updateCount(){
+  const total = rows.length, sel = rows.filter(r => r.checked).length, dup = rows.filter(r => r.dup).length;
+  const warn = rows.filter(r => r.warns && Object.keys(r.warns).length).length;
+  const filled = rows.filter(r => r.autofill && r.autofill.size).length;
+  $('#countInfo').innerHTML = total + ' 行（已勾选 ' + sel +
+    (dup ? '，疑似重复 ' + dup : '') +
+    (warn ? '，<span class="wnum">校验提示 ' + warn + ' 行</span>' : '') +
+    (filled ? '，<span class="gnum">按表补全 ' + filled + ' 行</span>' : '') + '）';
+  $('#emptyTip').style.display = total ? 'none' : 'block';
+  $('#chkAllTop').checked = total > 0 && sel === total;
+}
+
+function addRows(list, source){
+  if (!list || !list.length) return;
+  const added = [];
+  for (const raw of list){
+    const r = {};
+    for (const f of FIELDS) r[f] = clean(raw[f]);
+    r.id = nextId++; r.source = source || ''; r.checked = true; r.dup = false; r.dupType = '';
+    r.autofill = new Set(); r.warns = {};
+    applyAutofill(r);
+    rows.push(r); added.push(r);
+  }
+  recomputeDup();
+  render(); updateCount();
+}
+
+function render(){
+  if (!rows.length){ tbody.innerHTML = ''; updateCount(); return; }
+  const frag = document.createDocumentFragment();
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    tr.dataset.id = r.id;
+    if (r.dup) tr.classList.add('dup');
+    if (!r.checked) tr.classList.add('off');
+    // checkbox
+    const td0 = document.createElement('td'); td0.className = 'c';
+    const chk = document.createElement('input'); chk.type = 'checkbox'; chk.checked = r.checked;
+    chk.addEventListener('change', () => { r.checked = chk.checked; tr.classList.toggle('off', !r.checked); updateCount(); });
+    td0.appendChild(chk); tr.appendChild(td0);
+    // index
+    const tdI = document.createElement('td'); tdI.className = 'idx';
+    tdI.textContent = i + 1;
+    const tag = document.createElement('span'); tag.className = 'tag' + (r.dup ? ' show' : ''); tag.textContent = r.dupType || '';
+    tdI.appendChild(tag);
+    tr.appendChild(tdI);
+    // fields
+    for (const f of FIELDS){
+      const td = document.createElement('td');
+      td.dataset.f = f;
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.value = r[f] || ''; inp.spellcheck = false;
+      if (f === 'date') inp.placeholder = 'yyyy-mm-dd';
+      const live = () => {
+        if (r.autofill && r.autofill.has(f)) r.autofill.delete(f);
+        r[f] = inp.value;
+        recomputeDup(); refreshDupMarks(); updateCount();
+      };
+      inp.addEventListener('input', live);
+      inp.addEventListener('change', live);
+      if (f === 'date'){
+        // 日期可手动输入，也可点右边小日历选
+        const wrap = document.createElement('span'); wrap.className = 'datecell';
+        const cal = document.createElement('button'); cal.type = 'button'; cal.className = 'calbtn';
+        cal.textContent = '📅'; cal.title = '点这里选择日期（也可以直接输入，如 2026-12-22）';
+        const picker = document.createElement('input'); picker.type = 'date'; picker.className = 'datepick'; picker.tabIndex = -1; picker.setAttribute('aria-hidden', 'true');
+        cal.addEventListener('click', () => {
+          const cur = inp.value.trim();
+          picker.value = /^\d{4}-\d{2}-\d{2}$/.test(cur) ? cur : todayISO();
+          try { if (picker.showPicker) picker.showPicker(); else picker.click(); }
+          catch(e){ inp.focus(); inp.select(); }
+        });
+        picker.addEventListener('change', () => {
+          if (picker.value){ inp.value = picker.value; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+        });
+        wrap.appendChild(inp); wrap.appendChild(cal); wrap.appendChild(picker);
+        td.appendChild(wrap);
+      } else {
+        td.appendChild(inp);
+      }
+      tr.appendChild(td);
+    }
+    // 校验提示
+    const tdW = document.createElement('td'); tdW.className = 'chkcell none';
+    tr.appendChild(tdW);
+    // delete
+    const tdD = document.createElement('td'); tdD.className = 'c';
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕'; del.title = '删除这一行';
+    del.addEventListener('click', () => { rows = rows.filter(x => x.id !== r.id); recomputeDup(); render(); updateCount(); });
+    tdD.appendChild(del); tr.appendChild(tdD);
+    frag.appendChild(tr);
+  });
+  tbody.innerHTML = '';
+  tbody.appendChild(frag);
+  refreshDupMarks();
+  updateCount();
+}
+
+/* ---------- 输入：截图 ---------- */
+async function handleFiles(files){
+  if (busyOcr){ toast('还在识别，稍微等一下'); return; }
+  const list = Array.from(files || []).filter(f => f && f.type && f.type.startsWith('image/'));
+  if (!list.length){ toast('没有发现图片'); return; }
+  busyOcr = true;
+  $('#drop').classList.add('busy');
+  let okCount = 0, got = 0;
+  const rawLog = [];
+  for (let i = 0; i < list.length; i++){
+    const f = list[i];
+    const name = f.name || ('剪贴板图片' + (i + 1));
+    setStatus('正在识别第 ' + (i+1) + '/' + list.length + ' 张：' + name + ' …（每张几秒钟）');
+    try {
+      const dd = $('#defaultDate').value.trim();
+      const out = await LocalOCR.recognizeFile(f, msg => setStatus('正在识别第 ' + (i+1) + '/' + list.length + ' 张：' + name + ' — ' + msg));
+      const parsed = OrderParser.parseLines(out.lines, dd);
+      addRows(parsed, name);
+      got += parsed.length; okCount++;
+      rawLog.push('==== ' + name + '（识别到 ' + (out.line_count || 0) + ' 行文字）====\n' + out.lines.map(l => l.text).join('\n'));
+      if (!parsed.length) toast(name + ' 没解析出订单，可点开下面的「识别原文」看看或改用文字粘贴');
+    } catch(e){ toast('识别出错：' + (e && e.message ? e.message : e), 4200); }
+  }
+  busyOcr = false;
+  $('#drop').classList.remove('busy');
+  if (rawLog.length){
+    $('#rawText').textContent = rawLog.join('\n\n');
+    $('#rawSummary').textContent = '识别原文（本次共 ' + rawLog.length + ' 张，点开可对照排查）';
+    $('#rawBox').hidden = false;
+  }
+  setStatus('识别完成：' + okCount + '/' + list.length + ' 张成功，新增 ' + got + ' 行。' +
+    '请逐行核对昵称、UID 等，确认无误再导出。');
+}
+
+/* ---------- 输入：文字 ---------- */
+async function parseText(){
+  if (busyText) return;
+  const text = $('#textIn').value;
+  if (!text.trim()){ toast('先把聊天文字粘贴进去'); return; }
+  busyText = true;
+  const btn = $('#btnParseText'); btn.disabled = true;
+  try {
+    const parsed = OrderParser.parseText(text, $('#defaultDate').value.trim());
+    addRows(parsed, '文字');
+    setStatus('文字解析完成：新增 ' + parsed.length + ' 行。没写日期的行请手动补，或在上方填默认日期后重新解析。');
+    if (!parsed.length) toast('没解析出订单行：确认文字里包含「【1燕麦】10」这样的商品行');
+  } catch(e){ toast('解析出错：' + (e && e.message ? e.message : e), 4200); }
+  finally { busyText = false; btn.disabled = false; }
+}
+
+/* ---------- 导出：复制 ---------- */
+function tsvCell(v){ return String(v == null ? '' : v).replace(/\t/g, ' ').replace(/\r?\n/g, ' '); }
+function buildTSV(list){
+  const lines = [];
+  for (const r of list){
+    const v = [r.date, r.nick,
+      r.uid ? "'" + r.uid : '',
+      r.code ? "'" + r.code : '',
+      r.account ? "'" + r.account : '',
+      r.product, r.video, r.note];
+    lines.push(v.map(tsvCell).join('\t'));
+  }
+  return lines.join('\n');
+}
+function escHtml(s){
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function buildHTML(list){
+  // 供 Excel / WPS 粘贴的 HTML 表格：UID / 合作码 / 达人账号 三列强制文本格式，长数字不会变科学计数法，也不会出现单引号
+  const rowsHtml = list.map(r => {
+    const v = [r.date, r.nick, r.uid, r.code, r.account, r.product, r.video, r.note];
+    return '<tr>' + v.map((x, idx) => {
+      const style = (idx >= 2 && idx <= 4) ? ' style="mso-number-format:\'\\@\'"' : '';
+      return '<td' + style + '>' + escHtml(x).replace(/\n/g, '<br>') + '</td>';
+    }).join('') + '</tr>';
+  }).join('');
+  return '<html><head><meta charset="utf-8"></head><body><table border="1" cellspacing="0" cellpadding="2">' + rowsHtml + '</table></body></html>';
+}
+async function writeClipboard(html, text){
+  if (navigator.clipboard && window.ClipboardItem){
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], {type: 'text/html'}),
+        'text/plain': new Blob([text], {type: 'text/plain'})
+      })]);
+      return true;
+    } catch(e){}
+  }
+  try { await navigator.clipboard.writeText(text); return true; } catch(e){}
+  const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch(e){}
+  document.body.removeChild(ta);
+  return ok;
+}
+async function copySelected(){
+  const list = rows.filter(r => r.checked);
+  if (!list.length){ toast('没有勾选任何行'); return; }
+  const ok = await writeClipboard(buildHTML(list), buildTSV(list));
+  toast(ok ? ('已复制 ' + list.length + ' 行，去 Excel 里选好起始单元格直接粘贴（长数字列会保持文本格式）')
+           : '复制失败，请手动选中复制', ok ? 2600 : 3600);
+}
+
+/* ---------- 导出：追加并下载 ---------- */
+async function appendSelected(){
+  if (busyAppend) return;
+  const list = rows.filter(r => r.checked);
+  if (!list.length){ toast('没有勾选任何行'); return; }
+  if (!tableBuf){ toast('请先选择目标表格（.xlsx）', 3200); return; }
+  const warnRows = list.filter(r => r.warns && Object.keys(r.warns).length).length;
+  const stem = tableName.replace(/\.xlsx$/i, '');
+  let msg = '确认把 ' + list.length + ' 行追加到《' + tableName + '》末尾，并下载新表格？\n\n原文件不会被改动：浏览器会下载一份「' + stem + '_已追加_日期时间.xlsx」，你核对无误后再用它替换原表。';
+  if (warnRows) msg += '\n\n注意：所选行里有 ' + warnRows + ' 行带校验提示，请确认已经核对过。';
+  if (!confirm(msg)) return;
+  busyAppend = true;
+  $('#btnAppend').disabled = true; $('#btnCopy').disabled = true;
+  setStatus('正在生成新表格…');
+  const payload = list.map(r => { const o = {}; FIELDS.forEach(f => o[f] = r[f] || ''); return o; });
+  try {
+    const res = await XlsxLite.appendRows(tableBuf, payload);
+    tableBuf = res.data.buffer;
+    const now = new Date();
+    const stamp = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' +
+      String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
+    const filename = stem + '_已追加_' + stamp + '.xlsx';
+    const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const ids = new Set(list.map(x => x.id));
+    rows = rows.filter(x => !ids.has(x.id));
+    existingRows = existingRows.concat(payload);
+    tableTotal = res.total;
+    rebuildLookup(); updateTableUI();
+    applyAutofillToAll(); recomputeDup();
+    render(); updateCount();
+    setPathInfo('已追加 ' + res.appended + ' 行，新表共 ' + res.total + ' 条，已下载：' + filename, 'ok');
+    setStatus('已追加 ' + res.appended + ' 行，新表共 ' + res.total + ' 条。已下载《' + filename + '》到本机「下载」文件夹；你原来的表格没有被改动。');
+    toast('已追加 ' + res.appended + ' 行，正在下载新表格', 4200);
+  } catch(e){
+    const em = (e && e.message) ? e.message : String(e);
+    setStatus('追加出错：' + em);
+    toast('追加出错：' + em, 5200);
+  } finally {
+    busyAppend = false;
+    $('#btnAppend').disabled = !tableBuf; $('#btnCopy').disabled = false;
+  }
+}
+
+/* ---------- 事件绑定 ---------- */
+$('#drop').addEventListener('click', () => $('#fileIn').click());
+$('#fileIn').addEventListener('change', e => { handleFiles(e.target.files); e.target.value = ''; });
+['dragenter','dragover'].forEach(ev => $('#drop').addEventListener(ev, e => { e.preventDefault(); $('#drop').classList.add('over'); }));
+$('#drop').addEventListener('dragleave', e => { e.preventDefault(); $('#drop').classList.remove('over'); });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  $('#drop').classList.remove('over');
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+});
+window.addEventListener('paste', e => {
+  const cd = e.clipboardData;
+  if (!cd) return;
+  const imgs = [];
+  const items = cd.items || [];
+  for (let i = 0; i < items.length; i++){
+    const it = items[i];
+    if (it.kind === 'file' && it.type && it.type.startsWith('image/')){
+      const f = it.getAsFile();
+      if (f) imgs.push(f);
+    }
+  }
+  // 只有剪贴板里是图片时才拦截；复制文字时照常粘进文本框/输入框
+  if (imgs.length){ e.preventDefault(); handleFiles(imgs); }
+});
+$('#btnParseText').addEventListener('click', parseText);
+$('#textIn').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter'){ e.preventDefault(); parseText(); } });
+$('#btnPickTable').addEventListener('click', () => $('#tableFile').click());
+$('#tableFile').addEventListener('change', e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (f) uploadTable(f);
+});
+$('#btnToday').addEventListener('click', () => { $('#defaultDate').value = todayISO(); });
+$('#btnClearDate').addEventListener('click', () => { $('#defaultDate').value = ''; });
+$('#btnCopy').addEventListener('click', copySelected);
+$('#btnAppend').addEventListener('click', appendSelected);
+$('#btnClear').addEventListener('click', () => {
+  if (!rows.length) return;
+  if (confirm('清空下面的预览（不影响已写入表格的数据）？')){ rows = []; render(); updateCount(); }
+});
+$('#btnCheckAll').addEventListener('click', () => { rows.forEach(r => r.checked = true); render(); updateCount(); });
+$('#btnUncheckAll').addEventListener('click', () => { rows.forEach(r => r.checked = false); render(); updateCount(); });
+$('#chkAllTop').addEventListener('change', e => { const on = e.target.checked; rows.forEach(r => r.checked = on); render(); updateCount(); });
+
+loadDefaultDate();
+updateTableUI();
+// 打开页面后就在后台加载 OCR 组件（只加载一次，之后浏览器会缓存）
+setTimeout(() => {
+  LocalOCR.init(msg => { if (!busyOcr) setStatus(msg || ''); })
+    .then(() => { if (!busyOcr) setStatus(''); })
+    .catch(e => { if (!busyOcr) setStatus('OCR 组件加载失败：' + (e && e.message ? e.message : e) + '（请刷新页面重试）'); });
+}, 200);
+</script>
+</body>
+</html>

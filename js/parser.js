@@ -1,0 +1,267 @@
+/* 订单文字解析（从 parser.py 逐条移植到浏览器端） */
+(function (global) {
+  'use strict';
+
+  var TS_RE = /(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/;
+  var BRACKET_MAP = { '〔': '【', '〕': '】', '［': '【', '］': '】', '（': '(', '）': ')', '「': '【', '」': '】', '(': '(', ')': ')' };
+  var FW_DIGITS = '０１２３４５６７８９ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ：';
+  var FW_ASCII = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz:';
+  var FW_MAP = {};
+  for (var fi = 0; fi < FW_DIGITS.length; fi++) FW_MAP[FW_DIGITS[fi]] = FW_ASCII[fi];
+
+  var ALIASES = {
+    nick: ['抖音昵称', '达人昵称', '账号昵称', '抖音名字', '抖音名称', '抖音名', '昵称', '达人', '账号名称'],
+    account: ['抖音账号', '抖音账户', '抖音号', '达人号', '抖音ID', '抖音id', '账号', '帐号'],
+    uid: ['抖音UID', '抖音uid', '用户uid', '用户UID', 'UserId', 'uid', 'UID', 'Uid'],
+    code: ['合作码', '合作编号', '合作ID', '合作id']
+  };
+  var ALL_ALIASES = [];
+  Object.keys(ALIASES).forEach(function (k) { ALIASES[k].forEach(function (a) { ALL_ALIASES.push(a); }); });
+  ALL_ALIASES.sort(function (a, b) { return b.length - a.length; });
+
+  var UID_FALLBACK_RE = /(?:uid|用户uid|userid)\s*[:：]?\s*(\d{8,30})/i;
+  var CODE_FALLBACK_RE = /(?:合作码|合作id|合作编号)\s*[:：]?\s*([A-Za-z0-9_-]{4,64})/i;
+  var LABEL_SPLIT_RE = /(?=(?:抖音昵称|抖音名称|抖音名字|抖音UID|抖音uid|抖音账号|抖音账户|抖音id|抖音ID|抖音号|达人昵称|账号昵称|合作码|合作编号|合作ID|合作id|账号名称|昵称|账号|帐号|uid)[:：])/i;
+
+  function mapChars(t, map) {
+    var out = '';
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i];
+      out += (map[c] !== undefined ? map[c] : c);
+    }
+    return out;
+  }
+
+  function norm(t) {
+    t = (t || '').replace(/[\u200b\u200c\u200d\u2060\ufeff\u00ad]/g, '').replace(/\u00a0/g, ' ').replace(/\u3000/g, ' ');
+    t = mapChars(t, FW_MAP);
+    return t.replace(/[ \t]+/g, ' ').trim();
+  }
+
+  function hasCJKOrLetter(s) { return /[\u4e00-\u9fa5A-Za-z]/.test(s); }
+
+  function productOf(line) {
+    var t = mapChars(norm(line), BRACKET_MAP);
+    var m = t.match(/^[【\[(]\s*([^】\])]{1,32}?)\s*[】\])]\s*(\d{1,3})?\s*(?:袋|盒|瓶|份|箱|包|个|支|件|罐|桶|提|组|套|斤|克|千克|kg|g)?\s*$/i);
+    if (!m) return null;
+    var inner = m[1];
+    var bad = ['收件', '地址', '电话', '手机', '驿站', '联系', '备注', '姓名', '签名'];
+    for (var i = 0; i < bad.length; i++) if (inner.indexOf(bad[i]) >= 0) return null;
+    // OCR 常把加号认成汉字“十”
+    inner = inner.replace(/([\u4e00-\u9fa5])十(?=[0-9\u4e00-\u9fa5])/g, '$1+');
+    var parts = inner.split(/[+＋]/);
+    var out = [];
+    for (var j = 0; j < parts.length; j++) {
+      var p = parts[j].replace(/^[0-9０-９\s]+/, '').trim();
+      if (p) out.push(p);
+    }
+    if (!out.length) return null;
+    if (!hasCJKOrLetter(out.join(''))) return null;
+    return { name: out.join('+'), qty: m[2] || '' };
+  }
+
+  function classify(label) {
+    var l = (label || '').replace(/ /g, '').toLowerCase();
+    if (!l) return null;
+    var n = l.replace(/1/g, 'i').replace(/l/g, 'i');
+    if (n.indexOf('uid') >= 0 || n === 'ui' || n === 'ud' || n === 'userid') return 'uid';
+    for (var kind in ALIASES) {
+      var names = ALIASES[kind];
+      for (var i = 0; i < names.length; i++) {
+        if (l === names[i].replace(/ /g, '').toLowerCase()) return kind;
+      }
+    }
+    if (l.indexOf('码') >= 0 && !/号码|电话|手机|联系|收件/.test(l)) return 'code';
+    if ((l.indexOf('合作') >= 0 || l.indexOf('编号') >= 0) && l.indexOf('码') < 0) return 'code';
+    if (/昵称|名称|抖音名/.test(l)) return 'nick';
+    if (/音号/.test(l) || /音id/.test(l) || l.indexOf('抖音号') >= 0 || (l.indexOf('抖音') >= 0 && l.indexOf('名') < 0)) return 'account';
+    if (l === '账号' || l === '帐号' || /账号$/.test(l) || /账户$/.test(l)) return 'account';
+    return null;
+  }
+
+  function splitLv(t) {
+    t = norm(t);
+    var ci = t.indexOf(':');
+    if (ci >= 0) return [t.slice(0, ci).trim(), t.slice(ci + 1).trim()];
+    var low = t.toLowerCase();
+    for (var i = 0; i < ALL_ALIASES.length; i++) {
+      var p = ALL_ALIASES[i];
+      if (low.indexOf(p.toLowerCase()) === 0) return [p, t.slice(p.length).trim()];
+    }
+    var extra = ['粉丝账号', '抖音昵称', '账号名称'];
+    for (var k = 0; k < extra.length; k++) {
+      if (t.indexOf(extra[k]) === 0) return [extra[k], t.slice(extra[k].length).trim()];
+    }
+    var m = t.match(/^u(?:id|ld|1d)\s*(.+)$/i);
+    if (m) return ['UID', m[1].trim()];
+    return ['', t];
+  }
+
+  function fixDigits(v) {
+    return (v || '').replace(/[Oo]/g, '0').replace(/[Il丨|]/g, '1');
+  }
+  function digits(v) {
+    v = fixDigits(v);
+    var m = v.match(/\d{8,30}/) || v.match(/\d{5,30}/);
+    return m ? m[0] : '';
+  }
+  function codeOf(v) {
+    v = (v || '').trim();
+    var d = digits(v);
+    var stripped = fixDigits(v).replace(/[\s\-_]/g, '');
+    if (d && /^\d+$/.test(stripped)) return d;
+    var m = v.replace(/ /g, '').match(/[A-Za-z0-9_-]{4,64}/);
+    return m ? m[0] : '';
+  }
+  function accountOf(v) {
+    v = (v || '').replace(/ /g, '');
+    var m = v.match(/^[A-Za-z0-9_.\-]{3,40}/);
+    return m ? m[0] : '';
+  }
+
+  function expandLine(t) {
+    var colons = 0;
+    for (var i = 0; i < t.length; i++) if (t[i] === ':' || t[i] === '：') colons++;
+    if (colons <= 1) return [t];
+    var parts = t.split(LABEL_SPLIT_RE).map(function (x) { return x.trim(); }).filter(function (x) { return !!x; });
+    return parts.length ? parts : [t];
+  }
+
+  function stripSender(t) {
+    var m = t.match(/^([^:：]{1,24})\s*[:：]\s*(.+)$/);
+    if (!m) return t;
+    var pre = m[1].trim(), rest = m[2].trim();
+    if (!rest || !pre) return t;
+    if (classify(splitLv(pre + ':x')[0])) return t;
+    if (TS_RE.test(rest) || productOf(rest)) return rest;
+    var label = splitLv(rest)[0];
+    if (classify(label)) return rest;
+    return t;
+  }
+
+  var SKIP_KEYS = ['地址', '收件', '收货', '收样', '电话', '手机', '联系', '所在地区', '详细地址', '售价', '运费', '备注', '签名', '姓名'];
+
+  function parseBlock(lines) {
+    var out = { nick: '', uid: '', code: '', account: '' };
+    var kept = [];
+    for (var i = 0; i < lines.length; i++) {
+      var t = norm(lines[i]);
+      if (!t) continue;
+      var subs = expandLine(t);
+      for (var s = 0; s < subs.length; s++) {
+        var sub = subs[s];
+        var skip = false;
+        for (var k = 0; k < SKIP_KEYS.length; k++) if (sub.indexOf(SKIP_KEYS[k]) >= 0) { skip = true; break; }
+        if (skip) continue;
+        kept.push(sub);
+        var lv = splitLv(sub);
+        var kind = classify(lv[0]);
+        if (kind === 'uid') {
+          var d = digits(lv[1]);
+          if (d) out.uid = d;
+        } else if (kind === 'code') {
+          var c = codeOf(lv[1]);
+          if (c) out.code = c;
+        } else if (kind === 'account') {
+          var a = accountOf(lv[1]);
+          if (a) out.account = a;
+          else if (/[\u4e00-\u9fa5]/.test(lv[1]) && !out.nick) out.nick = lv[1].trim();
+        } else if (kind === 'nick') {
+          var v = lv[1].trim().replace(/^[，,]+|[，,]+$/g, '');
+          if (v) out.nick = v;
+        }
+      }
+    }
+    if (!out.uid || !out.code) {
+      var joined = kept.join('\n');
+      if (!out.uid) {
+        var mu = joined.match(UID_FALLBACK_RE);
+        if (mu) out.uid = mu[1];
+      }
+      if (!out.code) {
+        var mc = joined.match(CODE_FALLBACK_RE);
+        if (mc) out.code = mc[1];
+      }
+    }
+    return out;
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function validYMD(y, m, d) {
+    if (!(y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return '';
+    var dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+    return y + '-' + pad2(m) + '-' + pad2(d);
+  }
+  function normDate(s) {
+    if (!s) return '';
+    var m = String(s).match(TS_RE);
+    if (!m) return '';
+    return validYMD(+m[1], +m[2], +m[3]);
+  }
+
+  function parseLines(lines, defaultDate) {
+    defaultDate = defaultDate || '';
+    var items = [];
+    for (var i = 0; i < lines.length; i++) {
+      var txt = String((lines[i] && lines[i].text) || '').trim();
+      if (!txt) continue;
+      txt = stripSender(norm(txt));
+      if (!txt) continue;
+      items.push({ text: txt, x: +(lines[i].x || 0), y: (lines[i].y === undefined ? i * 20 : +lines[i].y) });
+    }
+    items.sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+
+    var timestamps = [], blocks = [];
+    for (var j = 0; j < items.length; j++) {
+      var l = items[j];
+      var tm = l.text.match(TS_RE);
+      if (tm) {
+        var year = +tm[1];
+        if (year >= 2000 && year <= 2100) {
+          var iso = validYMD(year, +tm[2], +tm[3]);
+          if (iso) { timestamps.push({ y: l.y, date: iso }); continue; }
+        }
+      }
+      var p = productOf(l.text);
+      if (p) { blocks.push({ product: p.name, qty: p.qty, y: l.y, lines: [] }); continue; }
+      if (blocks.length) blocks[blocks.length - 1].lines.push(l.text);
+    }
+
+    var def = normDate(defaultDate) || defaultDate || '';
+    var rows = [];
+    for (var b = 0; b < blocks.length; b++) {
+      var blk = blocks[b];
+      var date = def;
+      if (timestamps.length) {
+        var above = timestamps.filter(function (t) { return t.y <= blk.y + 12; });
+        date = above.length ? above[above.length - 1].date : def;
+      }
+      var f = parseBlock(blk.lines);
+      rows.push({
+        date: date, nick: f.nick, uid: f.uid, code: f.code,
+        account: f.account, product: blk.product, video: '', note: ''
+      });
+    }
+    return rows;
+  }
+
+  function textToLines(text) {
+    var out = [], y = 0;
+    var arr = String(text || '').split(/\r\n|\n|\r/);
+    for (var i = 0; i < arr.length; i++) {
+      var raw = arr[i].trim();
+      if (!raw) { y += 14; continue; }
+      out.push({ text: raw, x: 0, y: y });
+      y += 20;
+    }
+    return out;
+  }
+
+  global.OrderParser = {
+    parseLines: parseLines,
+    textToLines: textToLines,
+    parseText: function (text, defaultDate) { return parseLines(textToLines(text), defaultDate); },
+    _internal: { norm: norm, productOf: productOf, splitLv: splitLv, classify: classify }
+  };
+})(window);
