@@ -68,6 +68,21 @@
   .calbtn { border: 0; background: transparent; color: #6b7a90; cursor: pointer; font-size: 13px; line-height: 1; padding: 4px 5px 4px 2px; flex: 0 0 auto; }
   .calbtn:hover { color: #2F5597; }
   .datepick { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+  #calPop { position: fixed; z-index: 99; width: 226px; background: #fff; border: 1px solid #cfd8e3; border-radius: 8px;
+            box-shadow: 0 8px 24px rgba(16,24,40,.18); padding: 8px; font-size: 12.5px; color: #1f2937; }
+  #calPop[hidden] { display: none; }
+  .calhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .calhead button { border: 0; background: transparent; font-size: 16px; cursor: pointer; color: #2F5597; padding: 2px 8px; line-height: 1; }
+  .calhead b { font-size: 13px; color: #1f2937; font-weight: 600; }
+  .calgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+  .cw { color: #8a98ac; font-size: 11px; padding: 2px 0; }
+  .cd { border: 0; background: transparent; border-radius: 4px; padding: 5px 0; cursor: pointer; font-size: 12.5px; color: #1f2937; }
+  .cd:hover { background: #eaf1fb; }
+  .cd.today { box-shadow: inset 0 0 0 1px #2F5597; }
+  .cd.sel { background: #2F5597; color: #fff; }
+  .calfoot { display: flex; gap: 6px; margin-top: 6px; }
+  .calfoot button { flex: 1; border: 1px solid #cfd8e3; background: #f8fafc; border-radius: 4px; padding: 4px 0; cursor: pointer; font-size: 12px; color: #334155; }
+  .calfoot button:hover { background: #eaf1fb; }
   td.chkcell { font-size: 11.5px; color: #b54708; padding: 2px 6px; line-height: 1.4; white-space: normal; cursor: help; width: 170px; }
   td.chkcell.none { color: #9aa7b8; }
   td.chkcell.info { color: #1a7f37; }
@@ -204,6 +219,87 @@ function todayISO(){
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 }
+
+/* ---------- 日历选择器（自己画，写出固定是 2026-12-15 一杠一杠的） ---------- */
+function fmtDate(y, m, d){
+  return y + '-' + String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+}
+function parseYMD(s){
+  const m = String(s == null ? '' : s).trim().match(/^(\d{4})\s*[-\/.年]\s*(\d{1,2})\s*[-\/.月]\s*(\d{1,2})\s*日?$/);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return { y: y, m: mo, d: d };
+}
+let calPop = null, calTarget = null, calYear = 0, calMonth = 0;
+function buildCalPop(){
+  calPop = document.createElement('div');
+  calPop.id = 'calPop';
+  calPop.hidden = true;
+  document.body.appendChild(calPop);
+  calPop.addEventListener('mousedown', e => e.preventDefault());
+  calPop.addEventListener('click', e => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.nav){
+      calMonth += parseInt(t.dataset.nav, 10);
+      if (calMonth < 1){ calMonth = 12; calYear -= 1; }
+      if (calMonth > 12){ calMonth = 1; calYear += 1; }
+      renderCal(); return;
+    }
+    if (t.dataset.today){ const n = new Date(); if (calTarget) setDateValue(calTarget, fmtDate(n.getFullYear(), n.getMonth()+1, n.getDate())); closeCal(); return; }
+    if (t.dataset.clear){ if (calTarget) setDateValue(calTarget, ''); closeCal(); return; }
+    if (t.dataset.d && calTarget){ setDateValue(calTarget, fmtDate(calYear, calMonth, parseInt(t.dataset.d, 10))); closeCal(); }
+  });
+  document.addEventListener('mousedown', e => {
+    if (!calPop.hidden && !calPop.contains(e.target) && !(e.target.closest && e.target.closest('.calbtn'))) closeCal();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCal(); });
+}
+function setDateValue(inp, v){
+  inp.value = v;
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function renderCal(){
+  const wk = ['日','一','二','三','四','五','六'];
+  const first = new Date(calYear, calMonth - 1, 1).getDay();
+  const total = new Date(calYear, calMonth, 0).getDate();
+  const sel = calTarget ? parseYMD(calTarget.value) : null;
+  const now = new Date();
+  let h = '<div class="calhead"><button type="button" data-nav="-1" title="上一月">‹</button><b>' + calYear + ' 年 ' + calMonth + ' 月</b><button type="button" data-nav="1" title="下一月">›</button></div>';
+  h += '<div class="calgrid">' + wk.map(x => '<span class="cw">' + x + '</span>').join('');
+  for (let i = 0; i < first; i++) h += '<span></span>';
+  for (let d = 1; d <= total; d++){
+    const cls = ['cd'];
+    if (sel && sel.y === calYear && sel.m === calMonth && sel.d === d) cls.push('sel');
+    if (calYear === now.getFullYear() && calMonth === now.getMonth() + 1 && d === now.getDate()) cls.push('today');
+    h += '<button type="button" class="' + cls.join(' ') + '" data-d="' + d + '">' + d + '</button>';
+  }
+  h += '</div><div class="calfoot"><button type="button" data-today="1">今天</button><button type="button" data-clear="1">留空</button></div>';
+  calPop.innerHTML = h;
+}
+function openCal(btn, inp){
+  if (!calPop) buildCalPop();
+  if (!calPop.hidden && calTarget === inp){ closeCal(); return; }
+  calTarget = inp;
+  const cur = parseYMD(inp.value);
+  const now = new Date();
+  calYear = cur ? cur.y : now.getFullYear();
+  calMonth = cur ? cur.m : now.getMonth() + 1;
+  renderCal();
+  calPop.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const pw = calPop.offsetWidth || 226, ph = calPop.offsetHeight || 250;
+  let left = Math.min(r.left, window.innerWidth - pw - 8);
+  left = Math.max(8, left);
+  let top = r.bottom + 4;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 4);
+  calPop.style.left = left + 'px';
+  calPop.style.top = top + 'px';
+}
+function closeCal(){ if (calPop) calPop.hidden = true; calTarget = null; }
 
 /* ---------- 目标表格（网页版：上传 xlsx → 判重/补全 → 追加后下载新表） ---------- */
 function setPathInfo(text, kind){
@@ -515,21 +611,16 @@ function render(){
       inp.addEventListener('input', live);
       inp.addEventListener('change', live);
       if (f === 'date'){
-        // 日期可手动输入，也可点右边小日历选
+        // 日期自己填：直接打字，或点右边小日历选；显示/保存一律 2026-12-15 这种一杠一杠的格式
         const wrap = document.createElement('span'); wrap.className = 'datecell';
         const cal = document.createElement('button'); cal.type = 'button'; cal.className = 'calbtn';
-        cal.textContent = '📅'; cal.title = '点这里选择日期（也可以直接输入，如 2026-12-22）';
-        const picker = document.createElement('input'); picker.type = 'date'; picker.className = 'datepick'; picker.tabIndex = -1; picker.setAttribute('aria-hidden', 'true');
-        cal.addEventListener('click', () => {
-          const cur = inp.value.trim();
-          picker.value = /^\d{4}-\d{2}-\d{2}$/.test(cur) ? cur : todayISO();
-          try { if (picker.showPicker) picker.showPicker(); else picker.click(); }
-          catch(e){ inp.focus(); inp.select(); }
+        cal.textContent = '📅'; cal.title = '点这里选日期（也可以直接输入，如 2026-12-15）';
+        cal.addEventListener('click', (e) => { e.preventDefault(); openCal(cal, inp); });
+        inp.addEventListener('blur', () => {
+          const p = parseYMD(inp.value);
+          if (p){ const v = fmtDate(p.y, p.m, p.d); if (v !== inp.value){ inp.value = v; live(); } }
         });
-        picker.addEventListener('change', () => {
-          if (picker.value){ inp.value = picker.value; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); }
-        });
-        wrap.appendChild(inp); wrap.appendChild(cal); wrap.appendChild(picker);
+        wrap.appendChild(inp); wrap.appendChild(cal);
         td.appendChild(wrap);
       } else {
         td.appendChild(inp);
@@ -739,6 +830,7 @@ $('#tableFile').addEventListener('change', e => {
   if (f) uploadTable(f);
 });
 $('#btnToday').addEventListener('click', () => { $('#defaultDate').value = todayISO(); });
+$('#defaultDate').addEventListener('blur', () => { const p = parseYMD($('#defaultDate').value); if (p) $('#defaultDate').value = fmtDate(p.y, p.m, p.d); });
 $('#btnClearDate').addEventListener('click', () => { $('#defaultDate').value = ''; });
 $('#btnCopy').addEventListener('click', copySelected);
 $('#btnAppend').addEventListener('click', appendSelected);
