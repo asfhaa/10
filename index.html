@@ -136,6 +136,8 @@
   .mf-item .datecell input[type=text] { padding-right: 26px; }
   #manualHint { color: #7b8aa0; font-size: 12px; }
   .ai-box { margin-top: 10px; border-top: 1px dashed #d5dce7; padding-top: 8px; }
+  .ask-box { margin-top: 10px; border-top: 1px dashed #d5dce7; padding-top: 10px; }
+  textarea#askBack { width: 100%; height: 66px; margin-top: 8px; resize: vertical; line-height: 1.5; }
   .ai-box summary { cursor: pointer; color: #475569; font-size: 12.5px; outline: none; }
   .ai-row { display: grid; grid-template-columns: 1.5fr 0.8fr 1.2fr auto auto; gap: 8px; align-items: end; margin-top: 8px; }
   .ai-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #475569; min-width: 0; }
@@ -172,6 +174,17 @@
       <button id="btnManualCopy" title="把当前这 9 项按「日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人」顺序整理成一段文字复制出来，直接粘贴发给别人">复制成文字</button>
       <button id="btnManualClear">清空重填</button>
       <span class="hint" id="manualHint" style="margin-top:0">上面一贴/一填，下面 9 个固定项就自动分辨好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。</span>
+    </div>
+    <div class="ask-box" id="askBox">
+      <div class="row-line">
+        <button id="btnAskCopy" title="把那团信息 + 分辨要求复制出来，发到 WorkBuddy 对话给助手；助手会回一段 JSON，粘到下面框里点「应用结果」">复制给助手分辨（不用 Key）</button>
+        <span class="hint" style="margin-top:0">① 先把那团信息贴进上面的输入框 → 点这里复制请求 → 发到 WorkBuddy 对话给助手 → 把助手回的 JSON 粘到下面 → ③ 应用结果</span>
+      </div>
+      <textarea id="askBack" placeholder="② 把助手的回复整段粘贴到这里（里面带 { "date": "...", "nick": "...", ... } 这样的 JSON 就行，多单数组也行）"></textarea>
+      <div class="row-line" style="margin-top:6px">
+        <button class="primary" id="btnAskApply">③ 应用结果（填进下面 9 项）</button>
+        <span class="hint" id="askHint" style="margin-top:0"></span>
+      </div>
     </div>
     <details class="ai-box" id="aiBox">
       <summary>接入 AI 分辨（可选）：一段更乱的文字，用你自己的 AI 接口来分辨这 9 项</summary>
@@ -803,7 +816,7 @@ async function parseText(){
 
 /* ---------- 新流程：无名称整团信息 → 自动分辨 9 项 → 生成表格行 ---------- */
 const MF_FIELDS = ['date','nick','uid','code','account','product','addr','phone','recipient'];
-let mfDirty = false, mfTimer = null;
+let mfDirty = false, mfTimer = null, mfAskExtra = [];
 
 function mfEl(f){ return document.getElementById('mf_' + f); }
 function mfVal(f){ const el = mfEl(f); return el ? clean(el.value) : ''; }
@@ -887,6 +900,8 @@ function manualClassify(){
   const any = MF_FIELDS.some(f => !!res.merged[f]);
   for (const f of MF_FIELDS) mfSet(f, res.merged[f]);
   mfDirty = false;
+  mfAskExtra = [];
+  if ($('#askHint')) $('#askHint').textContent = '';
   if (!any){
     mfSetHint('这段文字没分辨出字段：看看内容，或直接在下面 9 个框里手填（日期 / 达人昵称 / UID / 合作码 / 账号 / 商品 / 地址 / 电话 / 收件人）。');
     return;
@@ -902,6 +917,9 @@ function manualReset(){
   $('#manualIn').value = '';
   for (const f of MF_FIELDS) mfSet(f, '');
   mfDirty = false;
+  mfAskExtra = [];
+  if ($('#askBack')) $('#askBack').value = '';
+  if ($('#askHint')) $('#askHint').textContent = '';
   mfSetHint('上面一贴/一填，下面 9 个固定项就自动分辨好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。');
 }
 function manualResetAndFocus(){ manualReset(); try { $('#manualIn').focus(); } catch(e){} }
@@ -915,7 +933,7 @@ function manualAdd(){
   if (text.trim() && !mfDirty){
     list = mfFirstRow(text, $('#defaultDate').value.trim()).list;
   }
-  if (!list) list = [formVals];
+  if (!list) list = [formVals].concat(mfAskExtra || []);
   list = list.filter(r => MF_FIELDS.some(f => clean(r[f])));
   if (!list.length){ toast('没有可加入的内容：9 个固定项都是空的'); return; }
   const added = addRows(list, list.length > 1 ? '填写（' + list.length + ' 单）' : '填写');
@@ -980,6 +998,101 @@ async function aiParse(){
   }
 }
 
+/* ---------- 让对话里的助手分辨：复制请求 → 发到 WorkBuddy 对话 → 把助手回的 JSON 粘回来 → 应用 ---------- */
+const ASK_ALIAS = {
+  '日期': 'date', '达人昵称': 'nick', '昵称': 'nick', '达人uid': 'uid', 'uid': 'uid', '用户uid': 'uid',
+  '合作码': 'code', '达人账号': 'account', '账号': 'account', '抖音号': 'account', '达人抖音号': 'account',
+  '商品名称': 'product', '商品名': 'product', '商品': 'product', '地址': 'addr', '收货地址': 'addr',
+  '电话': 'phone', '手机': 'phone', '手机号': 'phone', '收件人': 'recipient', '收货人': 'recipient'
+};
+function askPrompt(text){
+  return [
+    '【订单信息整理请求】下面这段订单信息没有任何字段名称，请分辨后只回一个 JSON（不要解释、不要代码块）。',
+    '单子键固定为：date（日期 YYYY-MM-DD，没写就空）、nick（达人昵称）、uid（达人 UID，纯数字）、code（合作码）、account（达人账号/抖音号）、product（商品名称，多个用+连，不带数量）、addr（地址）、phone（电话）、recipient（收件人）。认不出的键给空字符串。有多单就返回由多个这样的对象组成的数组。',
+    '',
+    '原文：',
+    '<<<',
+    text,
+    '>>>'
+  ].join('\n');
+}
+function askNormRow(j){
+  const o = {};
+  for (const f of MF_FIELDS) o[f] = '';
+  if (j && typeof j === 'object' && !Array.isArray(j)){
+    for (const k of Object.keys(j)){
+      const raw = String(k).trim();
+      const lk = raw.toLowerCase().replace(/\s+/g, '');
+      let f = MF_FIELDS.indexOf(raw) >= 0 ? raw : (ASK_ALIAS[lk] || ASK_ALIAS[raw] || null);
+      if (f && o[f] === '') o[f] = clean(j[k] == null ? '' : String(j[k]));
+    }
+  }
+  if (o.date){ const p = parseYMD(o.date); if (p) o.date = fmtDate(p.y, p.m, p.d); }
+  return o;
+}
+function askParseReply(txt){
+  const s = String(txt || '').replace(/```[a-zA-Z]*\s*/g, '').replace(/```/g, '').trim();
+  if (!s) return null;
+  try { const v = JSON.parse(s); if (v && typeof v === 'object') return v; } catch(e){}
+  const am = s.match(/\[[\s\S]*\]/);
+  if (am){ try { const v = JSON.parse(am[0]); if (v && typeof v === 'object') return v; } catch(e){} }
+  for (let i = 0; i < s.length; i++){
+    if (s[i] !== '{') continue;
+    let depth = 0, inStr = false, esc = false;
+    for (let k = i; k < s.length; k++){
+      const c = s[k];
+      if (inStr){ if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+      if (c === '"'){ inStr = true; continue; }
+      if (c === '{') depth++;
+      else if (c === '}'){ depth--; if (depth === 0){ try { const v = JSON.parse(s.slice(i, k + 1)); if (v && typeof v === 'object') return v; } catch(e){} break; } }
+    }
+  }
+  // 兜底：不是 JSON，而是「日期：… / 达人昵称：…」逐行文字
+  const obj = {}; let any = false;
+  String(txt).split(/\r?\n/).forEach(line => {
+    const m = line.match(/^\s*[-*•\d.、\s]*["'「]?([^:："'「\n]{1,12})["'」]?\s*[:：]\s*(.+?)\s*[,，]?\s*$/);
+    if (!m) return;
+    const raw = m[1].trim();
+    const lk = raw.toLowerCase().replace(/\s+/g, '');
+    const f = ASK_ALIAS[lk] || (MF_FIELDS.indexOf(raw) >= 0 ? raw : null);
+    if (f && obj[f] === undefined){
+      obj[f] = m[2].replace(/^["'「]|["'」]$/g, '').replace(/[,，]$/, '').trim();
+      any = true;
+    }
+  });
+  return any ? obj : null;
+}
+async function askCopyPrompt(){
+  const text = $('#manualIn').value.trim();
+  if (!text){ toast('先把那团信息贴到上面的输入框里，再点「复制给助手分辨」'); return; }
+  const prompt = askPrompt(text);
+  const ok = await copyPlainText(prompt);
+  if (ok){
+    toast('已复制请求：去 WorkBuddy 对话粘贴发给助手，把助手回的那段 JSON 粘到下面框里，再点「应用结果」', 4200);
+  } else {
+    $('#rawText').textContent = prompt;
+    $('#rawSummary').textContent = '给助手的请求（自动复制失败，请手动全选复制）';
+    $('#rawBox').hidden = false;
+    toast('自动复制失败，已显示在下方，手动选中复制', 3600);
+  }
+}
+function askApply(){
+  const raw = $('#askBack').value.trim();
+  if (!raw){ toast('先把助手的回复粘贴到上面那个框里'); return; }
+  const parsed = askParseReply(raw);
+  if (!parsed){ toast('没从这段回复里读出字段：里面要带 { "date": "...", "nick": "...", ... } 这样的 JSON（或「日期：…」逐行文字）', 4600); return; }
+  let arr = (Array.isArray(parsed) ? parsed : [parsed]).map(askNormRow);
+  arr = arr.filter(r => MF_FIELDS.some(f => clean(r[f])));
+  if (!arr.length){ toast('读到的内容里 9 项都是空的，看看助手回复格式'); return; }
+  const first = arr[0]; let n = 0;
+  for (const f of MF_FIELDS){ mfSet(f, clean(first[f])); if (clean(first[f])) n++; }
+  mfAskExtra = arr.slice(1);
+  mfDirty = true;   // 用下面框里的值，不再被原文的本地规则覆盖
+  $('#askHint').textContent = mfAskExtra.length ? ('已填 ' + n + ' 项；另识别到 ' + mfAskExtra.length + ' 单，生成/复制时会一起带上') : ('已填进下面 ' + n + ' 项');
+  mfSetHint('助手结果已填进下面 9 项（请核对，不对的直接改），点「生成表格行」或「复制成文字」即可。' + (mfAskExtra.length ? '还有 ' + mfAskExtra.length + ' 单会在生成/复制时一起带上。' : ''));
+  toast('已应用助手结果：填进 ' + n + ' 项' + (mfAskExtra.length ? '，另 ' + mfAskExtra.length + ' 单' : ''), 3000);
+}
+
 /* ---------- 固定 9 项顺序的整段文字（复制给别处用） ---------- */
 const MF_TEXT_LABELS = [
   ['date', '日期'], ['nick', '达人昵称'], ['uid', '达人 UID'], ['code', '合作码'], ['account', '达人账号'],
@@ -1027,7 +1140,7 @@ function manualCopy(){
   if (text.trim() && !mfDirty){
     list = mfFirstRow(text, $('#defaultDate').value.trim()).list;
   }
-  if (!list) list = [formVals];
+  if (!list) list = [formVals].concat(mfAskExtra || []);
   list = list.filter(r => MF_FIELDS.some(f => clean(r[f])));
   if (!list.length){ toast('没有可复制的内容：9 个固定项都是空的'); return; }
   copyRowsAsText(list, '没有可复制的内容：9 个固定项都是空的', '已复制 {n} 单文字（按 日期→昵称→UID→合作码→账号→商品→地址→电话→收件人 顺序），直接粘贴发送就行');
@@ -1305,6 +1418,8 @@ window.addEventListener('paste', e => {
 $('#manualIn').addEventListener('input', () => { clearTimeout(mfTimer); mfTimer = setTimeout(manualClassify, 150); });
 $('#btnManualAdd').addEventListener('click', manualAdd);
 $('#btnManualCopy').addEventListener('click', manualCopy);
+$('#btnAskCopy').addEventListener('click', askCopyPrompt);
+$('#btnAskApply').addEventListener('click', askApply);
 $('#btnManualClear').addEventListener('click', manualResetAndFocus);
 $('#btnAiSave').addEventListener('click', aiSaveClick);
 $('#btnAiParse').addEventListener('click', aiParse);
