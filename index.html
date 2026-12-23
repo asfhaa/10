@@ -169,6 +169,7 @@
     <div class="mf-grid" id="manualFields"></div>
     <div class="row-line" style="margin-top:10px">
       <button class="primary" id="btnManualAdd">生成表格行（加到下面预览表）</button>
+      <button id="btnManualCopy" title="把当前这 9 项按「日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人」顺序整理成一段文字复制出来，直接粘贴发给别人">复制成文字</button>
       <button id="btnManualClear">清空重填</button>
       <span class="hint" id="manualHint" style="margin-top:0">上面一贴/一填，下面 9 个固定项就自动分辨好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。</span>
     </div>
@@ -221,6 +222,7 @@
       <span class="count" id="countInfo">0 行</span>
       <button id="btnConfirmShow" title="重新打开识别结果小窗口，固定核对：日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人">识别结果小窗口</button>
       <button id="btnFb" title="把这次的原文、解析出的字段和空字段整理成一段规整文字，复制后直接发给助手排查，不用再截图">复制识别反馈（给助手看）</button>
+      <button id="btnCopyText" title="把勾选的行按「日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人」顺序整理成文字复制，直接粘去微信 / 钉钉发给别人">复制所选成文字（9 项）</button>
       <button id="btnClear">清空预览</button>
     </div>
     <div class="tablewrap">
@@ -841,18 +843,41 @@ function buildManualFields(){
   }
 }
 
+/* 无名称文字里有多个日期时，按每个日期切成单（“2026-12-24 … 2026-12-25 …”＝两单） */
+const LOOSE_DATE_RE_G = /\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?|\d{1,2}\s*月\s*\d{1,2}\s*日/g;
+function looseOrderRows(text, def){
+  const s = String(text || '');
+  const marks = [];
+  let m; LOOSE_DATE_RE_G.lastIndex = 0;
+  while ((m = LOOSE_DATE_RE_G.exec(s))) marks.push(m.index);
+  if (marks.length >= 2){
+    const out = [];
+    for (let i = 0; i < marks.length; i++){
+      const chunk = s.slice(i === 0 ? 0 : marks[i], i + 1 < marks.length ? marks[i + 1] : s.length);
+      const r = OrderParser.parseLoose(chunk, def) || {};
+      if (MF_FIELDS.some(f => clean(r[f]))) out.push(r);
+    }
+    if (out.length >= 2) return out;
+  }
+  return [OrderParser.parseLoose(s, def) || {}];
+}
+
 /* 有名称的走 parseText（带标签），没名称的走 parseLoose（按格式/位置猜）；有名称的字段优先 */
 function mfFirstRow(text, def){
   let labeled = [];
   try { labeled = OrderParser.parseText(text, def); } catch(e){ labeled = []; }
-  let loose = {};
-  try { loose = OrderParser.parseLoose(text, def) || {}; } catch(e){ loose = {}; }
+  let looseList = [{}];
+  try { looseList = looseOrderRows(text, def); } catch(e){ looseList = [{}]; }
   const merged = {};
-  for (const f of MF_FIELDS) merged[f] = clean(loose[f] || '');
+  for (const f of MF_FIELDS) merged[f] = clean((looseList[0] || {})[f] || '');
   if (labeled.length){
     for (const f of MF_FIELDS){ const v = clean(labeled[0][f] || ''); if (v) merged[f] = v; }
   }
-  return { labeled, merged };
+  let list;
+  if (labeled.length > 1) list = [merged].concat(labeled.slice(1));
+  else if (looseList.length > 1) list = [merged].concat(looseList.slice(1));
+  else list = [merged];
+  return { labeled, merged, list };
 }
 
 function manualClassify(){
@@ -866,8 +891,8 @@ function manualClassify(){
     mfSetHint('这段文字没分辨出字段：看看内容，或直接在下面 9 个框里手填（日期 / 达人昵称 / UID / 合作码 / 账号 / 商品 / 地址 / 电话 / 收件人）。');
     return;
   }
-  if (res.labeled.length > 1){
-    mfSetHint('已自动分辨：这段文字里有 ' + res.labeled.length + ' 单，下面显示第 1 单；不动下面的话，点「生成表格行」会把 ' + res.labeled.length + ' 单一起加进预览表。');
+  if (res.list.length > 1){
+    mfSetHint('已自动分辨：这段文字里有 ' + res.list.length + ' 单，下面显示第 1 单；不动下面的话，点「生成表格行 / 复制成文字」会把 ' + res.list.length + ' 单一起处理。');
   } else {
     mfSetHint('已把这段没名称的信息分辨到下面 9 项（手机号→电话、长串数字→UID/合作码、带省市区路号→地址、带【】或 + 号→商品…）；没名称时是按格式/位置猜的，请核对，不对的直接在框里改。');
   }
@@ -888,8 +913,7 @@ function manualAdd(){
   if (!text.trim() && !hasForm){ toast('先把信息贴到上面的输入框，或直接在 9 个固定项里填写'); return; }
   let list = null;
   if (text.trim() && !mfDirty){
-    const res = mfFirstRow(text, $('#defaultDate').value.trim());
-    list = res.labeled.length > 1 ? [res.merged].concat(res.labeled.slice(1)) : [res.merged];
+    list = mfFirstRow(text, $('#defaultDate').value.trim()).list;
   }
   if (!list) list = [formVals];
   list = list.filter(r => MF_FIELDS.some(f => clean(r[f])));
@@ -954,6 +978,63 @@ async function aiParse(){
   } finally {
     btn.disabled = false; btn.textContent = old;
   }
+}
+
+/* ---------- 固定 9 项顺序的整段文字（复制给别处用） ---------- */
+const MF_TEXT_LABELS = [
+  ['date', '日期'], ['nick', '达人昵称'], ['uid', '达人 UID'], ['code', '合作码'], ['account', '达人账号'],
+  ['product', '商品名称'], ['addr', '地址'], ['phone', '电话'], ['recipient', '收件人']
+];
+function buildRowText(r, idx, total){
+  const L = [];
+  if (total > 1) L.push('【第 ' + (idx + 1) + ' 单】');
+  for (const pair of MF_TEXT_LABELS){
+    const v = clean(r[pair[0]]);
+    if (v) L.push(pair[1] + '：' + v);
+  }
+  return L.join('\n');
+}
+async function copyPlainText(txt){
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch(e){}
+  if (!ok){
+    const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch(e){}
+    document.body.removeChild(ta);
+  }
+  return ok;
+}
+async function copyRowsAsText(list, emptyMsg, okMsg){
+  if (!list.length){ toast(emptyMsg); return; }
+  const txt = list.map((r, i) => buildRowText(r, i, list.length)).join('\n\n');
+  const ok = await copyPlainText(txt);
+  if (ok){
+    toast(okMsg.replace('{n}', list.length), 3200);
+  } else {
+    $('#rawText').textContent = txt;
+    $('#rawSummary').textContent = '整理好的文字（自动复制失败，请手动全选复制）';
+    $('#rawBox').hidden = false;
+    toast('自动复制失败，已显示在下方，手动选中复制', 3600);
+  }
+}
+function manualCopy(){
+  const text = $('#manualIn').value;
+  const formVals = mfCollect();
+  const hasForm = MF_FIELDS.some(f => !!formVals[f]);
+  if (!text.trim() && !hasForm){ toast('先把信息贴到上面的输入框，或直接在 9 个固定项里填写'); return; }
+  let list = null;
+  if (text.trim() && !mfDirty){
+    list = mfFirstRow(text, $('#defaultDate').value.trim()).list;
+  }
+  if (!list) list = [formVals];
+  list = list.filter(r => MF_FIELDS.some(f => clean(r[f])));
+  if (!list.length){ toast('没有可复制的内容：9 个固定项都是空的'); return; }
+  copyRowsAsText(list, '没有可复制的内容：9 个固定项都是空的', '已复制 {n} 单文字（按 日期→昵称→UID→合作码→账号→商品→地址→电话→收件人 顺序），直接粘贴发送就行');
+}
+function copyTextSelected(){
+  const list = rows.filter(r => r.checked);
+  copyRowsAsText(list, '没有勾选任何行', '已把所选 {n} 行复制成文字（9 项顺序），直接粘贴发送就行');
 }
 
 /* ---------- 导出：复制 ---------- */
@@ -1223,6 +1304,7 @@ window.addEventListener('paste', e => {
 });
 $('#manualIn').addEventListener('input', () => { clearTimeout(mfTimer); mfTimer = setTimeout(manualClassify, 150); });
 $('#btnManualAdd').addEventListener('click', manualAdd);
+$('#btnManualCopy').addEventListener('click', manualCopy);
 $('#btnManualClear').addEventListener('click', manualResetAndFocus);
 $('#btnAiSave').addEventListener('click', aiSaveClick);
 $('#btnAiParse').addEventListener('click', aiParse);
@@ -1238,6 +1320,7 @@ $('#btnToday').addEventListener('click', () => { $('#defaultDate').value = today
 $('#defaultDate').addEventListener('blur', () => { const p = parseYMD($('#defaultDate').value); if (p) $('#defaultDate').value = fmtDate(p.y, p.m, p.d); });
 $('#btnClearDate').addEventListener('click', () => { $('#defaultDate').value = ''; });
 $('#btnCopy').addEventListener('click', copySelected);
+$('#btnCopyText').addEventListener('click', copyTextSelected);
 $('#btnFb').addEventListener('click', copyFeedback);
 $('#btnConfirmShow').addEventListener('click', () => openConfirm());
 $('#cwClose').addEventListener('click', closeConfirm);
