@@ -155,6 +155,7 @@
       <button class="green" id="btnAppend">追加并下载新表格</button>
       <span class="spacer"></span>
       <span class="count" id="countInfo">0 行</span>
+      <button id="btnFb" title="把这次的原文、解析出的字段和空字段整理成一段规整文字，复制后直接发给助手排查，不用再截图">复制识别反馈（给助手看）</button>
       <button id="btnClear">清空预览</button>
     </div>
     <div class="tablewrap">
@@ -198,6 +199,7 @@ let tableLookup = {byUid: new Map(), byAcc: new Map()};
 let nextId = 1;
 let tableBuf = null, tableName = '', tableTotal = 0;
 let busyOcr = false, busyText = false, busyAppend = false;
+let lastInput = null;   // 最近一次识别：{ kind, raw, parsedCount, failed }
 
 const $ = s => document.querySelector(s);
 const tbody = $('#tbody');
@@ -651,7 +653,7 @@ async function handleFiles(files){
   busyOcr = true;
   $('#drop').classList.add('busy');
   let okCount = 0, got = 0;
-  const rawLog = [];
+  const rawLog = [], errLog = [];
   for (let i = 0; i < list.length; i++){
     const f = list[i];
     const name = f.name || ('剪贴板图片' + (i + 1));
@@ -664,10 +666,19 @@ async function handleFiles(files){
       got += parsed.length; okCount++;
       rawLog.push('==== ' + name + '（识别到 ' + (out.line_count || 0) + ' 行文字）====\n' + out.lines.map(l => l.text).join('\n'));
       if (!parsed.length) toast(name + ' 没解析出订单，可点开下面的「识别原文」看看或改用文字粘贴');
-    } catch(e){ toast('识别出错：' + (e && e.message ? e.message : e), 4200); }
+    } catch(e){
+      const em = (e && e.message ? e.message : e);
+      errLog.push(name + '：' + em);
+      toast('识别出错：' + em, 4200);
+    }
   }
   busyOcr = false;
   $('#drop').classList.remove('busy');
+  lastInput = {
+    kind: '图片 OCR（' + list.length + ' 张）',
+    raw: rawLog.join('\n\n') + (errLog.length ? (rawLog.length ? '\n\n' : '') + '[识别出错] ' + errLog.join('；') : ''),
+    parsedCount: got, failed: list.length - okCount
+  };
   if (rawLog.length){
     $('#rawText').textContent = rawLog.join('\n\n');
     $('#rawSummary').textContent = '识别原文（本次共 ' + rawLog.length + ' 张，点开可对照排查）';
@@ -686,6 +697,7 @@ async function parseText(){
   const btn = $('#btnParseText'); btn.disabled = true;
   try {
     const parsed = OrderParser.parseText(text, $('#defaultDate').value.trim());
+    lastInput = { kind: '粘贴文字', raw: text, parsedCount: parsed.length, failed: 0 };
     addRows(parsed, '文字');
     setStatus('文字解析完成：新增 ' + parsed.length + ' 行。没写日期的行请手动补，或在上方填默认日期后重新解析。');
     if (!parsed.length) toast('没解析出订单行：确认文字里包含「【1燕麦】10」这样的商品行');
@@ -746,6 +758,59 @@ async function copySelected(){
   const ok = await writeClipboard(buildHTML(list), buildTSV(list));
   toast(ok ? ('已复制 ' + list.length + ' 行，去 Excel 里选好起始单元格直接粘贴（长数字列会保持文本格式）')
            : '复制失败，请手动选中复制', ok ? 2600 : 3600);
+}
+
+/* ---------- 识别反馈：把原文 + 解析结果整理成一段话，复制发给助手 ---------- */
+const FLABEL = { date:'日期', nick:'昵称', uid:'UID', code:'合作码', account:'账号', product:'商品', video:'出视频', note:'备注' };
+function stampNow(){
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function buildFeedback(){
+  const L = [];
+  L.push('【订单录入助手 · 识别反馈】');
+  L.push('时间：' + stampNow());
+  L.push('输入方式：' + (lastInput ? lastInput.kind : '（本次还没识别过）'));
+  L.push('结果：' + (lastInput ? ('解析生成 ' + (lastInput.parsedCount || 0) + ' 行' + (lastInput.failed ? '，失败 ' + lastInput.failed + ' 张' : '')) : '—') + '；当前预览表 ' + rows.length + ' 行');
+  L.push('');
+  L.push('── 一、识别到的原文 ──');
+  if (lastInput && lastInput.raw && lastInput.raw.trim()) L.push(lastInput.raw.trim());
+  else L.push('（没有原文记录）');
+  L.push('');
+  L.push('── 二、解析出的字段 ──');
+  if (!rows.length){
+    L.push('（0 行，没有生成任何一行）');
+  } else {
+    rows.forEach((r, i) => {
+      const parts = FIELDS.map(f => FLABEL[f] + '=' + (clean(r[f]) || '空'));
+      const warns = Object.keys(r.warns || {}).map(k => r.warns[k]);
+      L.push((i + 1) + '. ' + parts.join(' | ') + (warns.length ? '  ← 提示：' + warns.join('；') : ''));
+    });
+  }
+  L.push('');
+  L.push('── 三、问题 ──');
+  L.push('（这里写：哪一行、哪个格应该是什么但没认出来 / 认错了，例如：第1行昵称应为 xxx）');
+  return L.join('\n');
+}
+async function copyFeedback(){
+  if (!lastInput && !rows.length){ toast('还没有识别记录：先拖截图或粘贴文字识别一次'); return; }
+  const txt = buildFeedback();
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch(e){}
+  if (!ok){
+    const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch(e){}
+    document.body.removeChild(ta);
+  }
+  if (ok){
+    toast('已复制「识别反馈」：直接粘贴发给助手就行，不用再截图说明', 3000);
+  } else {
+    $('#rawText').textContent = txt;
+    $('#rawSummary').textContent = '识别反馈（自动复制失败，请手动全选复制发给助手）';
+    $('#rawBox').hidden = false;
+    toast('自动复制失败，已显示在下方，手动选中复制', 3600);
+  }
 }
 
 /* ---------- 导出：追加并下载 ---------- */
@@ -834,6 +899,7 @@ $('#btnToday').addEventListener('click', () => { $('#defaultDate').value = today
 $('#defaultDate').addEventListener('blur', () => { const p = parseYMD($('#defaultDate').value); if (p) $('#defaultDate').value = fmtDate(p.y, p.m, p.d); });
 $('#btnClearDate').addEventListener('click', () => { $('#defaultDate').value = ''; });
 $('#btnCopy').addEventListener('click', copySelected);
+$('#btnFb').addEventListener('click', copyFeedback);
 $('#btnAppend').addEventListener('click', appendSelected);
 $('#btnClear').addEventListener('click', () => {
   if (!rows.length) return;
