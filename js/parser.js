@@ -371,6 +371,112 @@
     return rows;
   }
 
+  // ---- 无标签整段信息：前面没有任何“抖音号：/UID：/地址：”之类的名称，自己分辨 9 项 ----
+  var LOOSE_ACC_STOP = { uid: 1, id: 1, ok: 1, http: 1, https: 1, www: 1, com: 1, cn: 1, net: 1, html: 1, jpg: 1, png: 1 };
+  var LOOSE_PROD_BAD_RE = /收件|地址|电话|手机|驿站|联系|备注|姓名|签名|收货|快递|省|市|区|县|路|街|号|栋|室|小区|门牌|花园|大厦|广场/;
+  function looseProduct(t) {
+    var p = productOf(t);
+    if (p) return { name: p.name, rest: '' };
+    var m = t.match(/[【\[(]\s*([^】\])]{1,32}?)\s*[】\])]\s*(\d{1,3})?\s*(?:袋|盒|瓶|份|箱|包|个|支|件|罐|桶|提|组|套)?/);
+    if (m) {
+      var inner = m[1];
+      if (!LOOSE_PROD_BAD_RE.test(inner) && hasCJKOrLetter(inner)) {
+        var pr = productOf('【' + inner + '】');
+        if (pr) return { name: pr.name, rest: t.replace(m[0], ' ') };
+      }
+    }
+    var m2 = t.match(/^\s*([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9+＋]{1,28})\s+(\d{1,3})\s*(?:袋|盒|瓶|份|箱|包|个|支|件|罐|桶|提|组|套)\s*$/);
+    if (m2 && !LOOSE_PROD_BAD_RE.test(m2[1])) return { name: m2[1].replace(/＋/g, '+'), rest: '' };
+    return null;
+  }
+
+  function parseLoose(text, defaultDate) {
+    var out = { date: '', nick: '', uid: '', code: '', account: '', product: '', addr: '', phone: '', recipient: '' };
+    var s = String(text || '');
+    // 1) 日期：先找带年份的，再找 “12月24日”（年份取今年）
+    var dm = s.match(/(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?/);
+    if (dm) {
+      var iso = validYMD(+dm[1], +dm[2], +dm[3]);
+      if (iso) { out.date = iso; s = s.replace(dm[0], ' '); }
+    }
+    if (!out.date) {
+      var dm2 = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+      if (dm2) {
+        var iso2 = validYMD(new Date().getFullYear(), +dm2[1], +dm2[2]);
+        if (iso2) { out.date = iso2; s = s.replace(dm2[0], ' '); }
+      }
+    }
+    var nums = [], accs = [], names = [], addrs = [], phone = '';
+    var lines = s.split(/\r\n|\n|\r/);
+    for (var i = 0; i < lines.length; i++) {
+      var t = norm(lines[i]);
+      if (!t) continue;
+      // 2) 商品：【...】6 / 名称 6件
+      var lp = looseProduct(t);
+      if (lp) {
+        if (lp.name && !out.product) out.product = lp.name;
+        t = lp.rest;
+        if (!t || !t.trim()) continue;
+      }
+      // 3) 手机号
+      var mm = t.match(/(?:\+?86[-\s]?)?(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})/);
+      if (mm) {
+        if (!phone) phone = fixDigits(mm[1]).replace(/[-\s]/g, '');
+        t = t.replace(mm[0], ' ');
+      }
+      // 4) 纯数字长串（UID / 合作码候选）、字母数字短串（账号候选）
+      t = t.replace(/\d{8,30}/g, function (d) { nums.push(d); return ' '; });
+      t = t.replace(/(^|[\s，,;；、:：])[A-Za-z][A-Za-z0-9_.\-]{2,39}(?=$|[\s，,;；、])/g, function (m, pre) {
+        var w = m.slice(pre.length);
+        if (!LOOSE_ACC_STOP[w.toLowerCase()]) accs.push(w);
+        return pre + ' ';
+      });
+      t = trimPunct(t.replace(/[，,。;；:：、\s]+/g, ' '));
+      if (!t) continue;
+      var toks = t.split(' ');
+      for (var k = 0; k < toks.length; k++) {
+        var tk = trimPunct(toks[k]);
+        if (!tk) continue;
+        if (ADDR_RE.test(tk) && tk.length >= 5) { addrs.push(tk); continue; }
+        if (/^[A-Za-z][A-Za-z0-9_.\-]{2,39}$/.test(tk)) { if (!LOOSE_ACC_STOP[tk.toLowerCase()]) accs.push(tk); continue; }
+        var nm = validRecipient(tk);
+        if (nm) { names.push(nm); continue; }
+        // 含数字的其余片段忽略（多半是数量/编号残片）
+      }
+    }
+    out.phone = phone;
+    out.addr = addrs.join(' ');
+    if (accs.length) {
+      var best = accs[0];
+      for (var a = 0; a < accs.length; a++) if (accs[a].length >= 4) { best = accs[a]; break; }
+      out.account = best;
+    }
+    if (nums.length === 1) {
+      out.uid = nums[0];
+    } else if (nums.length >= 2) {
+      var longUid = '';
+      for (var n = 0; n < nums.length; n++) if (nums[n].length >= 15) { longUid = nums[n]; break; }
+      if (longUid) {
+        out.uid = longUid;
+        for (n = 0; n < nums.length; n++) if (nums[n] !== longUid) { out.code = nums[n]; break; }
+      } else {
+        out.uid = nums[0];
+        out.code = nums[1];
+      }
+    }
+    var uniq = [];
+    for (var q = 0; q < names.length; q++) if (uniq.indexOf(names[q]) < 0) uniq.push(names[q]);
+    if (uniq.length === 1) {
+      if (out.account || out.uid || out.code) out.nick = uniq[0];
+      else out.recipient = uniq[0];
+    } else if (uniq.length >= 2) {
+      out.nick = uniq[0];
+      out.recipient = uniq[1];
+    }
+    if (!out.date) out.date = normDate(defaultDate) || '';
+    return out;
+  }
+
   function textToLines(text) {
     var out = [], y = 0;
     var arr = String(text || '').split(/\r\n|\n|\r/);
@@ -387,6 +493,7 @@
     parseLines: parseLines,
     textToLines: textToLines,
     parseText: function (text, defaultDate) { return parseLines(textToLines(text), defaultDate); },
+    parseLoose: parseLoose,
     _internal: { norm: norm, productOf: productOf, splitLv: splitLv, classify: classify, phoneOf: phoneOf, recipOf: recipOf, addrOf: addrOf }
   };
 })(window);

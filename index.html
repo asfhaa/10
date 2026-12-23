@@ -126,7 +126,7 @@
   #tableName { color: #64748b; font-size: 12.5px; }
   #tableName.ok { color: #1a7f37; }
   #tableFile { display: none; }
-  /* 新流程：固定 9 项填写 + 自动归类 */
+  /* 新流程：无名称整团信息 → 自动分辨 9 项 */
   textarea#manualIn { width: 100%; height: 92px; resize: vertical; line-height: 1.55; }
   .mf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin-top: 10px; }
   @media (max-width: 900px) { .mf-grid { grid-template-columns: 1fr 1fr; } }
@@ -135,6 +135,12 @@
   .mf-item input[type=text] { width: 100%; }
   .mf-item .datecell input[type=text] { padding-right: 26px; }
   #manualHint { color: #7b8aa0; font-size: 12px; }
+  .ai-box { margin-top: 10px; border-top: 1px dashed #d5dce7; padding-top: 8px; }
+  .ai-box summary { cursor: pointer; color: #475569; font-size: 12.5px; outline: none; }
+  .ai-row { display: grid; grid-template-columns: 1.5fr 0.8fr 1.2fr auto auto; gap: 8px; align-items: end; margin-top: 8px; }
+  .ai-row label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #475569; min-width: 0; }
+  .ai-row input { width: 100%; }
+  @media (max-width: 900px) { .ai-row { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -158,14 +164,25 @@
   </div>
 
   <div class="card" id="manualCard">
-    <h2>① 新流程：把信息贴进来 / 填进去 → 自动归类到固定 9 项 → 生成表格行</h2>
-    <textarea id="manualIn" placeholder="把一段订单信息粘贴或输入到这里（聊天文字、资料、收货信息都行），下面 9 个固定字段会自动归类：日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人。也可直接在下面对应框里手填、修改。"></textarea>
+    <h2>① 新流程：贴一段没有任何名称的整团信息 → 自己分辨出 9 项 → 生成表格行</h2>
+    <textarea id="manualIn" placeholder="把那团没有任何字段名的订单信息整段粘贴或输入到这里（不用写“抖音号：/UID：/地址：”这些名称，乱着写、连成一段都行），下面 9 个固定字段会自己分辨归类：日期 / 达人昵称 / 达人 UID / 合作码 / 达人账号 / 商品名称 / 地址 / 电话 / 收件人。分辨结果可直接在下面 9 个框里核对修改，也可以手填；带名称的文字照样能认。"></textarea>
     <div class="mf-grid" id="manualFields"></div>
     <div class="row-line" style="margin-top:10px">
       <button class="primary" id="btnManualAdd">生成表格行（加到下面预览表）</button>
       <button id="btnManualClear">清空重填</button>
-      <span class="hint" id="manualHint" style="margin-top:0">上面一贴/一填，下面 9 个固定项就自动归类好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。</span>
+      <span class="hint" id="manualHint" style="margin-top:0">上面一贴/一填，下面 9 个固定项就自动分辨好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。</span>
     </div>
+    <details class="ai-box" id="aiBox">
+      <summary>接入 AI 分辨（可选）：一段更乱的文字，用你自己的 AI 接口来分辨这 9 项</summary>
+      <div class="ai-row">
+        <label>接口地址<input type="text" id="aiUrl" placeholder="https://api.deepseek.com/chat/completions" spellcheck="false"></label>
+        <label>模型<input type="text" id="aiModel" placeholder="deepseek-chat" spellcheck="false"></label>
+        <label>API Key<input type="password" id="aiKey" placeholder="sk-...（只存在你自己浏览器里）" spellcheck="false" autocomplete="off"></label>
+        <button id="btnAiSave">保存设置</button>
+        <button id="btnAiParse">AI 分辨</button>
+      </div>
+      <div class="hint" id="aiHint" style="margin-top:6px">不填也能用：默认走上面的本地规则分辨，文字不上传。填了你自己的 AI 接口后，点「AI 分辨」才会把输入框里这段文字发给你填的 AI 服务，拿回 9 项填进下面框里；接口地址 / 模型 / Key 只保存在你这台电脑的浏览器里，不点不发送。</div>
+    </details>
   </div>
 
   <div class="inputs">
@@ -782,7 +799,7 @@ async function parseText(){
   finally { busyText = false; btn.disabled = false; }
 }
 
-/* ---------- 新流程：固定 9 项填写 + 自动归类 + 生成表格行 ---------- */
+/* ---------- 新流程：无名称整团信息 → 自动分辨 9 项 → 生成表格行 ---------- */
 const MF_FIELDS = ['date','nick','uid','code','account','product','addr','phone','recipient'];
 let mfDirty = false, mfTimer = null;
 
@@ -803,7 +820,7 @@ function buildManualFields(){
     item.appendChild(lab);
     const inp = document.createElement('input');
     inp.type = 'text'; inp.id = 'mf_' + f; inp.dataset.f = f; inp.spellcheck = false; inp.autocomplete = 'off';
-    inp.placeholder = f === 'date' ? '如 2026-12-24' : '自动归类到这里，也可直接改';
+    inp.placeholder = f === 'date' ? '如 2026-12-24' : '自动分辨到这里，也可直接改';
     inp.addEventListener('input', () => { mfDirty = true; });
     inp.addEventListener('change', () => { mfDirty = true; });
     if (f === 'date'){
@@ -824,22 +841,35 @@ function buildManualFields(){
   }
 }
 
+/* 有名称的走 parseText（带标签），没名称的走 parseLoose（按格式/位置猜）；有名称的字段优先 */
+function mfFirstRow(text, def){
+  let labeled = [];
+  try { labeled = OrderParser.parseText(text, def); } catch(e){ labeled = []; }
+  let loose = {};
+  try { loose = OrderParser.parseLoose(text, def) || {}; } catch(e){ loose = {}; }
+  const merged = {};
+  for (const f of MF_FIELDS) merged[f] = clean(loose[f] || '');
+  if (labeled.length){
+    for (const f of MF_FIELDS){ const v = clean(labeled[0][f] || ''); if (v) merged[f] = v; }
+  }
+  return { labeled, merged };
+}
+
 function manualClassify(){
   const text = $('#manualIn').value;
   if (!text.trim()) return;
-  let parsed = [];
-  try { parsed = OrderParser.parseText(text, $('#defaultDate').value.trim()); } catch(e){ parsed = []; }
-  if (!parsed.length){
-    mfSetHint('没从这段文字里归类出字段：可以直接在下面 9 个框里手填（日期 / 达人昵称 / UID / 合作码 / 账号 / 商品 / 地址 / 电话 / 收件人）。');
+  const res = mfFirstRow(text, $('#defaultDate').value.trim());
+  const any = MF_FIELDS.some(f => !!res.merged[f]);
+  for (const f of MF_FIELDS) mfSet(f, res.merged[f]);
+  mfDirty = false;
+  if (!any){
+    mfSetHint('这段文字没分辨出字段：看看内容，或直接在下面 9 个框里手填（日期 / 达人昵称 / UID / 合作码 / 账号 / 商品 / 地址 / 电话 / 收件人）。');
     return;
   }
-  const r = parsed[0];
-  for (const f of MF_FIELDS) mfSet(f, clean(r[f]));
-  mfDirty = false;
-  if (parsed.length > 1){
-    mfSetHint('已自动归类：识别到 ' + parsed.length + ' 单，下面显示第 1 单；不动下面的话，点「生成表格行」会把 ' + parsed.length + ' 单一起加进预览表。');
+  if (res.labeled.length > 1){
+    mfSetHint('已自动分辨：这段文字里有 ' + res.labeled.length + ' 单，下面显示第 1 单；不动下面的话，点「生成表格行」会把 ' + res.labeled.length + ' 单一起加进预览表。');
   } else {
-    mfSetHint('已自动归类到下面 9 个固定项（原文里没有的会空着，可直接补）；核对/改完点「生成表格行」加到预览表。');
+    mfSetHint('已把这段没名称的信息分辨到下面 9 项（手机号→电话、长串数字→UID/合作码、带省市区路号→地址、带【】或 + 号→商品…）；没名称时是按格式/位置猜的，请核对，不对的直接在框里改。');
   }
 }
 
@@ -847,7 +877,7 @@ function manualReset(){
   $('#manualIn').value = '';
   for (const f of MF_FIELDS) mfSet(f, '');
   mfDirty = false;
-  mfSetHint('上面一贴/一填，下面 9 个固定项就自动归类好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。');
+  mfSetHint('上面一贴/一填，下面 9 个固定项就自动分辨好；核对/改完点「生成表格行」，行会加到下面预览表，之后照原来的流程复制或追加下载。');
 }
 function manualResetAndFocus(){ manualReset(); try { $('#manualIn').focus(); } catch(e){} }
 
@@ -858,9 +888,8 @@ function manualAdd(){
   if (!text.trim() && !hasForm){ toast('先把信息贴到上面的输入框，或直接在 9 个固定项里填写'); return; }
   let list = null;
   if (text.trim() && !mfDirty){
-    let parsed = [];
-    try { parsed = OrderParser.parseText(text, $('#defaultDate').value.trim()); } catch(e){ parsed = []; }
-    if (parsed.length) list = parsed;
+    const res = mfFirstRow(text, $('#defaultDate').value.trim());
+    list = res.labeled.length > 1 ? [res.merged].concat(res.labeled.slice(1)) : [res.merged];
   }
   if (!list) list = [formVals];
   list = list.filter(r => MF_FIELDS.some(f => clean(r[f])));
@@ -869,6 +898,62 @@ function manualAdd(){
   setStatus('新流程已生成 ' + added.length + ' 行，已加到下面的预览表（第 ③ 步）：请核对，缺的字段会标出来。');
   toast('已生成 ' + added.length + ' 行，已加到下面的预览表', 3200);
   manualResetAndFocus();
+}
+
+/* ---------- 可选：接入用户自己的 AI 接口，分辨更乱的无名称文字 ---------- */
+const AI_PROMPT = '你是订单信息整理助手。用户会给一段没有任何字段名称的订单文字，请分辨后只输出一个 JSON 对象（不要解释、不要代码块），键固定为：date（日期，格式 YYYY-MM-DD，没有就空字符串）、nick（达人昵称）、uid（达人UID，纯数字）、code（合作码）、account（达人抖音号/账号）、product（商品名称，多个用+连接，不要数量）、addr（收货地址）、phone（电话）、recipient（收件人）。规则：11 位 1 开头的手机号→phone；纯数字长串（8~30 位）中较长/靠前的通常是 uid、另一个是 code；字母数字下划线的短串→account；含省市区路街号栋室小区等→addr；带【】、含“+”的商品名或“名称 数量件”→product；短中文人名中，和账号/UID 靠前的是 nick，和电话/地址靠后的是 recipient。认不出的字段填空字符串。';
+
+function aiCfgGet(){ try { return JSON.parse(localStorage.getItem('orderAiCfg') || '{}') || {}; } catch(e){ return {}; } }
+function aiCfgLoad(){
+  const c = aiCfgGet();
+  if ($('#aiUrl')) $('#aiUrl').value = c.url || '';
+  if ($('#aiModel')) $('#aiModel').value = c.model || '';
+  if ($('#aiKey')) $('#aiKey').value = c.key || '';
+}
+function aiCfgSave(){
+  try { localStorage.setItem('orderAiCfg', JSON.stringify({ url: $('#aiUrl').value.trim(), model: $('#aiModel').value.trim(), key: $('#aiKey').value.trim() })); } catch(e){}
+}
+function aiSaveClick(){ aiCfgSave(); toast('AI 设置已保存（只存在你这台电脑的浏览器里）'); }
+
+async function aiParse(){
+  const text = $('#manualIn').value.trim();
+  if (!text){ toast('先把那段文字贴到上面的输入框里'); return; }
+  const url = $('#aiUrl').value.trim() || 'https://api.deepseek.com/chat/completions';
+  const model = $('#aiModel').value.trim() || 'deepseek-chat';
+  const key = $('#aiKey').value.trim();
+  if (!key){ $('#aiBox').open = true; toast('先填你自己的 AI API Key（不填也能用：直接点「生成表格行」走本地规则分辨）', 3800); return; }
+  aiCfgSave();
+  const btn = $('#btnAiParse'); const old = btn.textContent;
+  btn.disabled = true; btn.textContent = 'AI 分辨中…';
+  try {
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({ model, temperature: 0, messages: [ { role: 'system', content: AI_PROMPT }, { role: 'user', content: text } ] })
+    });
+    if (!resp.ok){
+      const t = await resp.text().catch(() => '');
+      throw new Error('接口返回 HTTP ' + resp.status + ' ' + String(t).slice(0, 120));
+    }
+    const data = await resp.json();
+    const content = (((data.choices || [])[0] || {}).message || {}).content || '';
+    const m = String(content).match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('AI 没返回 JSON');
+    const j = JSON.parse(m[0]);
+    let n = 0;
+    for (const f of MF_FIELDS){
+      let v = clean(j[f] == null ? '' : String(j[f]));
+      if (f === 'date' && v){ const p = parseYMD(v); if (p) v = fmtDate(p.y, p.m, p.d); }
+      mfSet(f, v); if (v) n++;
+    }
+    mfDirty = true;   // 之后点「生成表格行」就用这 9 个框里的值，不再用本地规则覆盖 AI 结果
+    mfSetHint('AI 已分辨并填进下面 ' + n + ' 项（AI 也会认错，请核对）；确认/改完点「生成表格行」加到预览表。');
+    toast('AI 已分辨 ' + n + ' 项，请核对', 3000);
+  } catch(e){
+    toast('AI 分辨失败：' + (e && e.message ? e.message : e) + '（不填 Key 也能用本地规则分辨）', 5000);
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
 }
 
 /* ---------- 导出：复制 ---------- */
@@ -1139,6 +1224,8 @@ window.addEventListener('paste', e => {
 $('#manualIn').addEventListener('input', () => { clearTimeout(mfTimer); mfTimer = setTimeout(manualClassify, 150); });
 $('#btnManualAdd').addEventListener('click', manualAdd);
 $('#btnManualClear').addEventListener('click', manualResetAndFocus);
+$('#btnAiSave').addEventListener('click', aiSaveClick);
+$('#btnAiParse').addEventListener('click', aiParse);
 $('#btnParseText').addEventListener('click', parseText);
 $('#textIn').addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter'){ e.preventDefault(); parseText(); } });
 $('#btnPickTable').addEventListener('click', () => $('#tableFile').click());
@@ -1174,6 +1261,7 @@ $('#btnUncheckAll').addEventListener('click', () => { rows.forEach(r => r.checke
 $('#chkAllTop').addEventListener('change', e => { const on = e.target.checked; rows.forEach(r => r.checked = on); render(); updateCount(); });
 
 buildManualFields();
+aiCfgLoad();
 loadDefaultDate();
 updateTableUI();
 // 打开页面后就在后台加载 OCR 组件（只加载一次，之后浏览器会缓存）
