@@ -1,4 +1,4 @@
-/* 订单文字解析（从 parser.py 逐条移植到浏览器端） */
+/* 订单文字解析（从 parser.py 逐条移植到浏览器端；另含收货信息：地址 / 电话 / 收件人） */
 (function (global) {
   'use strict';
 
@@ -141,6 +141,82 @@
 
   var SKIP_KEYS = ['地址', '收件', '收货', '收样', '电话', '手机', '联系', '所在地区', '详细地址', '售价', '运费', '备注', '签名', '姓名'];
 
+  // ---- 收货信息（地址 / 电话 / 收件人）：只用于小窗口核对和识别反馈，不写进目标表格 ----
+  var PHONE_RE = /(?:\+?86[-\s]?)?(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})/;
+  var PHONE_CUT_RE = /(?:\+?86[-\s]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}/;
+  var ADDR_RE = /省|自治区|特别行政区|市|区|县|镇|乡|街道|路|街|巷|号|栋|单元|楼|层|室|小区|大厦|广场|花园|村|大学|学院|学校|校区|公司|门牌|北门|南门|东门|西门|驿站|代收点|自提点/;
+  var RECIP_LABEL_RE = /(?:收货信息|收件信息|收件人|收货人|联系人|收件姓名|姓名)\s*[:：]?\s*/;
+  var ADDR_LABEL_RE = /(?:收货地址|收件地址|详细地址|所在地区|地址)\s*[:：]?\s*/;
+  var PHONE_LABEL_RE = /(?:联系电话|手机号码|手机号|联系方式|电话|手机)\s*[:：]?\s*/;
+  var RECIP_BAD_RE = /电话|手机|地址|收件|收货|联系人|备注|抖音|UID|合作|驿站|快递|已交付|未交付|已发|未发|视频/;
+
+  function trimPunct(s) {
+    return (s || '').replace(/^[\s,，。；;:：、\-]+|[\s,，。；;:：、\-]+$/g, '').trim();
+  }
+  function validRecipient(s) {
+    s = trimPunct(s);
+    if (!s || s.length > 20) return '';
+    if (!hasCJKOrLetter(s)) return '';
+    if (/\d/.test(s)) return '';
+    if (ADDR_RE.test(s)) return '';
+    if (RECIP_BAD_RE.test(s)) return '';
+    return s;
+  }
+  function phoneOf(t) {
+    var m = t.match(PHONE_RE);
+    if (m) return fixDigits(m[1]).replace(/[-\s]/g, '');
+    var lab = t.match(PHONE_LABEL_RE);
+    var src = lab ? t.slice(lab.index + lab[0].length) : t;
+    var l = src.match(/(?:^|\D)(0\d{2,3}[-\s]?\d{7,8})(?:\D|$)/);
+    if (l) return fixDigits(l[1]).replace(/[-\s]/g, '');
+    if (lab) {
+      var num = src.match(/\d[\d-\s]{6,15}\d/);
+      if (num) return fixDigits(num[0]).replace(/[-\s]/g, '');
+    }
+    return '';
+  }
+  function recipOf(t, phone) {
+    var m = t.match(RECIP_LABEL_RE);
+    if (m) {
+      var v = t.slice(m.index + m[0].length);
+      v = v.split(PHONE_CUT_RE)[0];
+      v = v.replace(/\s*(?:地址|收货地址|收件地址|电话|手机|联系电话|抖音号|UID|合作码)\s*[:：].*$/i, '');
+      v = trimPunct(v);
+      var one = v.split(/[\s,，、;；]+/)[0] || '';
+      var ok = validRecipient(one);
+      if (ok) return ok;
+    }
+    if (phone) {
+      var s = trimPunct(t.replace(PHONE_CUT_RE, ' '));
+      s = trimPunct(s.replace(/^(?:收件人|收货人|联系人|收件姓名|姓名)\s*[:：]?\s*/, ''));
+      if (s && !ADDR_RE.test(s)) {
+        var first = s.split(/[\s,，、;；]+/)[0] || '';
+        var ok2 = validRecipient(first);
+        if (ok2) return ok2;
+      }
+    }
+    return '';
+  }
+  function cleanAddr(v) {
+    return trimPunct((v || '').replace(PHONE_CUT_RE, ' ').replace(/\s+/g, ' '));
+  }
+  function addrOf(t, phone, rc) {
+    var m = t.match(ADDR_LABEL_RE);
+    if (m) {
+      var v = t.slice(m.index + m[0].length);
+      v = v.replace(/\s*(?:收件人|收货人|联系人|姓名|电话|手机|联系电话)\s*[:：].*$/, '');
+      if (rc) v = v.replace(new RegExp('\\s*' + rc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$'), '');
+      return cleanAddr(v);
+    }
+    var lv = splitLv(t);
+    if (lv[0] && !/收件|收货|联系人|姓名|电话|手机|联系/.test(lv[0])) return '';
+    var s = t.replace(RECIP_LABEL_RE, '').replace(PHONE_LABEL_RE, '');
+    s = cleanAddr(s);
+    if (rc && s.indexOf(rc) === 0) s = trimPunct(s.slice(rc.length));
+    if (s.length >= 6 && ADDR_RE.test(s)) return s;
+    return '';
+  }
+
   // 没写“抖音昵称：”时，从没有标签的短行里猜昵称：
   // 例如微信里常见的写法是「产品行」下一行直接写名字（权Sir），再下面是 抖音号 / UID / 名字+手机号 / 地址
   var NICK_ADDR_RE = /省|市|区|县|镇|乡|街道|路|号|栋|单元|楼|层|室|小区|大厦|广场|花园|村|大学|学院|学校|校区|公司|门牌|北门|南门|东门|西门/;
@@ -169,11 +245,21 @@
   }
 
   function parseBlock(lines) {
-    var out = { nick: '', uid: '', code: '', account: '' };
+    var out = { nick: '', uid: '', code: '', account: '', addr: '', phone: '', recipient: '' };
     var kept = [];
     for (var i = 0; i < lines.length; i++) {
       var t = norm(lines[i]);
       if (!t) continue;
+      // 收货信息：电话 / 收件人 / 地址（每单各取一条，地址可分多行拼接）
+      var ph = phoneOf(t);
+      if (ph && !out.phone) out.phone = ph;
+      var rc = recipOf(t, ph);
+      if (rc && !out.recipient) out.recipient = rc;
+      var ad = addrOf(t, ph, rc);
+      if (ad) {
+        if (!out.addr) out.addr = ad;
+        else if (out.addr.indexOf(ad) < 0 && ad.indexOf(out.addr) < 0) out.addr += ' ' + ad;
+      }
       var subs = expandLine(t);
       for (var s = 0; s < subs.length; s++) {
         var sub = subs[s];
@@ -277,7 +363,9 @@
       if (blk.synthetic && !f.nick && !f.uid && !f.code && !f.account) continue;
       rows.push({
         date: date, nick: f.nick, uid: f.uid, code: f.code,
-        account: f.account, product: blk.product, video: '', note: ''
+        account: f.account, product: blk.product,
+        addr: f.addr, phone: f.phone, recipient: f.recipient,
+        video: '', note: ''
       });
     }
     return rows;
@@ -299,6 +387,6 @@
     parseLines: parseLines,
     textToLines: textToLines,
     parseText: function (text, defaultDate) { return parseLines(textToLines(text), defaultDate); },
-    _internal: { norm: norm, productOf: productOf, splitLv: splitLv, classify: classify }
+    _internal: { norm: norm, productOf: productOf, splitLv: splitLv, classify: classify, phoneOf: phoneOf, recipOf: recipOf, addrOf: addrOf }
   };
 })(window);
